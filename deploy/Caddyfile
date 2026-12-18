@@ -1,0 +1,78 @@
+# AnonymX — reverse proxy di produzione (Caddy 2.8+).
+#
+# UN solo origine serve tutto: l'app (file statici), il Worker dei plugin e il WebSocket di segnalazione (/ws).
+# Sostituisci app.example.com con il tuo dominio (e imposta ANONYMX_AUDIENCE=wss://app.example.com, vedi
+# deploy/anonymx-signaling.env.example). Caddy ottiene e rinnova da solo il certificato TLS.
+#
+# Perché le intestazioni sono qui e non solo nell'HTML: `frame-ancestors` (anti-clickjacking) non funziona in un <meta>,
+# e il Worker dei plugin ha bisogno di una CSP TUTTA SUA, inviata come intestazione del suo file. Le due stringhe CSP
+# qui sotto sono IDENTICHE a quelle di app/csp.ts: un test (app/test/deploy.test.ts) fallisce se divergono.
+{
+	# ZERO-LOG. Nessun log di accesso (non c'è alcuna direttiva `log` nel sito) e nessun log runtime: anche quelli
+	# d'errore di Caddy riportano l'indirizzo IP del client. Per diagnosticare un problema togli temporaneamente
+	# "output discard", poi rimettilo.
+	log {
+		output discard
+	}
+	# Nessuna interfaccia di amministrazione in ascolto.
+	admin off
+	# Caddy è il bordo: nessun hop a monte è fidato per X-Forwarded-*, quindi un valore scritto dal client viene scartato.
+	servers {
+		trusted_proxies static
+	}
+}
+
+(intestazioni_comuni) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		# Il microfono serve solo a questa pagina (note vocali e chiamate); tutto il resto è spento.
+		Permissions-Policy "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)"
+		-Server
+	}
+}
+
+app.example.com {
+	encode zstd gzip
+	root * /srv/anonymx/app
+
+	# Il file del Worker dei plugin: CSP propria che SOSTITUISCE quella della pagina (due intestazioni CSP si
+	# sommano restringendosi a vicenda: unite, toglierebbero a un Worker il permesso di compilare WebAssembly).
+	# Niente rete di nessun tipo (connect-src 'none') e 'wasm-unsafe-eval' SOLO qui.
+	handle /plugin-worker.js {
+		import intestazioni_comuni
+		header Content-Security-Policy "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	# Segnalazione: il server Node resta in ascolto SOLO su loopback. Senza proxy fidati a monte, Caddy imposta
+	# X-Forwarded-For all'IP vero del client (scartando ciò che il client ha scritto); il server lo usa, con
+	# ANONYMX_TRUST_PROXY=true, soltanto per i limiti di frequenza, ne ricava un HMAC con sale casuale e non lo scrive mai.
+	handle /ws {
+		reverse_proxy 127.0.0.1:8443 {
+			# Un WebSocket non deve cadere per inattività del proxy: il client manda un PING ogni 25 s.
+			stream_timeout 24h
+		}
+	}
+
+	handle {
+		import intestazioni_comuni
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+		# File con l'impronta nel nome: immutabili. Tutto il resto (index.html, sw.js, manifest) va sempre riverificato:
+		# il service worker NON deve mai restare in cache, o gli aggiornamenti non arrivano.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@fresh not path /assets/*
+		header @fresh Cache-Control "no-cache"
+
+		@manifest path *.webmanifest
+		header @manifest Content-Type "application/manifest+json"
+
+		file_server
+	}
+}

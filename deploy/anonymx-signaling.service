@@ -1,0 +1,75 @@
+# AnonymX — server di segnalazione (systemd). Installazione: vedi deploy/README.md.
+#
+#   sudo install -m 0644 deploy/anonymx-signaling.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now anonymx-signaling
+#
+# Il processo non ha bisogno di disco, rete in uscita né privilegi: qui è chiuso di conseguenza. Se sposti i file,
+# adatta WorkingDirectory/ExecStart/EnvironmentFile.
+[Unit]
+Description=AnonymX signaling server (RAM-only, zero-log)
+Documentation=file:///opt/anonymx/signaling-server/README.md
+After=network.target
+# Se il file di configurazione manca, non partire con i valori predefiniti: la produzione richiede ANONYMX_AUDIENCE.
+ConditionPathExists=/etc/anonymx/signaling.env
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/anonymx/signaling-server
+EnvironmentFile=/etc/anonymx/signaling.env
+ExecStart=/usr/bin/node dist/src/index.js
+Restart=on-failure
+RestartSec=2
+
+# ── zero-log ──
+# Il server scrive solo su stderr e redige IP, impronte e blob; qui non va comunque da nessuna parte. Se un giorno
+# devi diagnosticare un guasto, metti temporaneamente StandardError=journal e ricordati di rimetterlo a null.
+StandardOutput=null
+StandardError=null
+# Un crash non deve lasciare su disco un'immagine della memoria (che conterrebbe le sessioni in corso).
+LimitCORE=0
+# La memoria del server non deve finire nello swap (non è quasi mai in discussione con pochi MB, ma è gratis).
+MemorySwapMax=0
+
+# ── nessun privilegio, nessun disco ──
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+UMask=0077
+# (niente MemoryDenyWriteExecute: V8 compila JavaScript in memoria eseguibile e il processo non partirebbe)
+
+# ── rete: solo loopback, in entrambi i sensi ──
+# Il server riceve solo da Caddy (127.0.0.1) e non apre mai connessioni in uscita.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+# ── tetti di risorse: un abuso non deve consumare tutta la macchina ──
+LimitNOFILE=65536
+TasksMax=256
+MemoryHigh=512M
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

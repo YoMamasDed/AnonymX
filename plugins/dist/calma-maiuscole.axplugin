@@ -1,0 +1,13 @@
+{
+  "format": "anonymx-plugin/1",
+  "id": "calma-maiuscole",
+  "name": "Calma le maiuscole",
+  "version": "1.0.0",
+  "author": "AnonymX (esempio)",
+  "description": "Mostra in minuscolo i messaggi ricevuti scritti quasi tutti in MAIUSCOLO. Cambia solo ciò che vedi: il messaggio salvato resta com'è.",
+  "kind": "filter",
+  "hooks": [
+    "incoming"
+  ],
+  "wasm": "AGFzbQEAAAABCwJgAAF/YAJ/fwF/AwYFAAAAAAEFBAEBAQEHRQYGbWVtb3J5AgAJaW5wdXRfcHRyAAAJaW5wdXRfY2FwAAEKb3V0cHV0X3B0cgACCm91dHB1dF9jYXAAAwZoYW5kbGUABArfAQUFAEGACAsGAEGAwAALBgBBgIABCwYAQYCAAgvBAQEEfyAAQQFHBEBBfw8LAkADQCACIAFPDQFBgAggAmotAAAhAyADQcEAa0EaSQRAIARBAWohBCAFQQFqIQULIANB4QBrQRpJBEAgBEEBaiEECyACQQFqIQIMAAsLIARBCEkEQEF/DwsgBUHkAGwgBEHGAGxJBEBBfw8LQQAhAgJAA0AgAiABTw0BQYAIIAJqLQAAIQMgA0HBAGtBGkkEQCADQSBqIQMLQYCAASACaiADOgAAIAJBAWohAgwACwsgAQs="
+}

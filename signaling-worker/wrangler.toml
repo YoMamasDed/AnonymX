@@ -1,0 +1,48 @@
+# Worker Cloudflare del server di segnalazione AnonymX.
+#
+#   npx wrangler dev      → runtime locale (workerd), http://127.0.0.1:8787
+#   npx wrangler deploy   → pubblica su Cloudflare (workers.dev)
+#
+# L'audience è l'URL pubblico del Worker senza percorso: il client la firma
+# nell'AUTH e il server la confronta. Dopo il primo deploy va aggiornata con
+# l'indirizzo reale stampato da Wrangler (https://<nome>.<sottodominio>.workers.dev).
+
+name = "anonymx-signaling"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Nessun log persistente: la policy è zero-log. I log esistono solo con `wrangler tail`
+# (e comunque non contengono identificatori: vedi logger.ts).
+[observability]
+enabled = false
+
+# Un'unica stanza in RAM: tutte le connessioni del servizio finiscono nella stessa
+# istanza del Durable Object, così il registro delle sessioni è condiviso.
+[durable_objects]
+bindings = [{ name = "SIGNALING", class_name = "SignalingRoomDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalingRoomDO"]
+
+[vars]
+# Normalizzata (schema://host[:porta], senza percorso) e wss://: obbligatoria.
+# È l'URL pubblico del Worker, quello stampato da `wrangler deploy`.
+ANONYMX_AUDIENCE = "wss://anonymx-signaling.robloxhunter70.workers.dev"
+# Origini ammesse per l'upgrade WebSocket: la pagina pubblicata su GitHub Pages.
+ANONYMX_ALLOWED_ORIGINS = "https://yomamasded.github.io"
+
+# Limiti (stessi default del server Node; sovrascrivibili qui se serve):
+# ANONYMX_CHALLENGE_TTL_SEC = "30"
+# ANONYMX_HEARTBEAT_TIMEOUT_SEC = "90"
+# ANONYMX_MAX_CONNECTIONS = "20000"
+# ANONYMX_MAX_CONN_PER_ORIGIN = "16"
+# ANONYMX_AUTH_BURST = "10"
+# ANONYMX_AUTH_REFILL_PER_SEC = "1"
+# ANONYMX_RELAY_BURST = "40"
+# ANONYMX_RELAY_REFILL_PER_SEC = "10"
+#
+# TURN (facoltativo, richiede un relay coturn: su Cloudflare non ce n'è uno):
+# ANONYMX_TURN_URI = ... (in realtà ANONYMX_TURN_URIS, elenco separato da virgole)
+# ANONYMX_TURN_SECRET va impostato come secret: `npx wrangler secret put ANONYMX_TURN_SECRET`

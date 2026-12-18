@@ -1,0 +1,91 @@
+# Pubblica la PWA AnonymX su GitHub Pages.
+#
+#  - test  : esegue i test unitari e di integrazione dell'app (Vitest)
+#  - build : compila app/ (TypeScript + Vite) con l'indirizzo del server di
+#            segnalazione su Cloudflare come predefinito
+#  - deploy: pubblica app/dist su GitHub Pages
+#
+# In GitHub: Settings → Pages → Source = "GitHub Actions".
+
+name: Pubblica su GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+  # Le pull request eseguono i test ma non pubblicano nulla.
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Server di segnalazione predefinito dell'app pubblicata.
+  # Deve coincidere con ANONYMX_AUDIENCE in signaling-worker/wrangler.toml.
+  VITE_ANONYMX_SERVER: wss://anonymx-signaling.robloxhunter70.workers.dev
+
+jobs:
+  test:
+    name: Test dell'app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  build:
+    name: Compila la PWA
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - name: Compila (controllo tipi + Vite)
+        run: npm run build
+      - name: Controlla che il bundle usi il server configurato
+        run: grep -q "$VITE_ANONYMX_SERVER" dist/assets/*.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/dist
+
+  deploy:
+    name: Pubblica
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

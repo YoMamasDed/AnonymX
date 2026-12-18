@@ -1,0 +1,15 @@
+node_modules/
+*.log
+.DS_Store
+.DS_Store?
+
+# Build e artefatti
+app/dist/
+app-rs/target/
+app-rs/dist/.trunk-lock
+signaling-server/dist/
+signaling-worker/.wrangler/
+
+# Segreti locali
+.env
+.dev.vars

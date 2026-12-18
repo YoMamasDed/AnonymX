@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!--
+      CSP della pagina Rust/WASM: identica a quella dell'app TypeScript, con l'unica aggiunta di
+      'wasm-unsafe-eval' in script-src, necessario al browser per istanziare il modulo WebAssembly.
+      Restano vietati 'unsafe-inline', 'unsafe-eval' e qualsiasi script remoto.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="anonymx-terminal-sandbox-csp" content="default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'; img-src 'none'; media-src 'none'; font-src 'none'; style-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="End-to-end encrypted messaging, no phone number or email required." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icons/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <title>AnonymX</title>
+    <link data-trunk rel="css" href="styles/base.css" />
+    <link data-trunk rel="css" href="styles/components.css" />
+    <link data-trunk rel="css" href="styles/screens.css" />
+    <link data-trunk rel="copy-file" href="public/manifest.webmanifest" />
+    <link data-trunk rel="copy-file" href="public/terminal-sandbox.html" />
+    <link data-trunk rel="copy-file" href="public/terminal-sandbox.js" />
+    <link data-trunk rel="copy-dir" href="public/icons" />
+    <link data-trunk rel="rust" data-bin="anonymx-app" />
+    <link data-trunk rel="copy-file" href="public/boot.js" />
+    <!-- Modulo esterno (stessa origine): vedi public/boot.js e Trunk.toml (inject_scripts = false). -->
+    <script type="module" src="/boot.js"></script>
+  </head>
+  <body>
+    <div id="app"><noscript>AnonymX needs JavaScript to run.</noscript></div>
+  </body>
+</html>

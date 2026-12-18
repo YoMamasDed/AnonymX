@@ -1,0 +1,12 @@
+[build]
+target = "index.html"
+dist = "dist"
+public_url = "/"
+# La CSP dell'app vieta gli script inline: niente script/preload iniettati da
+# Trunk, il caricamento passa dal modulo esterno public/boot.js.
+inject_scripts = false
+# Nomi senza hash: boot.js può riferirsi a /anonymx-app.js e /anonymx-app_bg.wasm.
+filehash = false
+
+[watch]
+ignore = ["dist", "target"]

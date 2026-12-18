@@ -1,0 +1,13 @@
+{
+  "format": "anonymx-plugin/1",
+  "id": "oscura-numeri",
+  "name": "Oscura numeri lunghi",
+  "version": "1.0.0",
+  "author": "AnonymX (esempio)",
+  "description": "Esempio didattico: prima dell'invio oscura le sequenze di 7 o più cifre CONSECUTIVE. Non è una protezione completa: «333 123 4567» (con spazi o trattini) non viene toccato.",
+  "kind": "filter",
+  "hooks": [
+    "outgoing"
+  ],
+  "wasm": "AGFzbQEAAAABEANgAAF/YAF/AX9gAn9/AX8DBwYAAAAAAQIFBAEBAQEHRQYGbWVtb3J5AgAJaW5wdXRfcHRyAAAJaW5wdXRfY2FwAAEKb3V0cHV0X3B0cgACCm91dHB1dF9jYXAAAwZoYW5kbGUABQq0AgYFAEGACAsGAEGAwAALBgBBgIABCwYAQYCAAgsKACAAQTBrQQpJC4sCAQd/IABBAEcEQEF/DwsCQANAIAIgAU8NAUGACCACai0AACEFIAUQBARAIAIhAwJAA0AgAyABTw0BQYAIIANqLQAAEARFDQEgA0EBaiEDDAALCyADIAJrIQYgBkEHTwRAQQEhCEEAIQcDQEGAgAEgBGpB4gE6AABBgYABIARqQYABOgAAQYKAASAEakGiAToAACAEQQNqIQQgB0EBaiEHIAcgBkkNAAsFQQAhBwNAQYCAASAEakGACCACIAdqai0AADoAACAEQQFqIQQgB0EBaiEHIAcgBkkNAAsLIAMhAgVBgIABIARqIAU6AAAgBEEBaiEEIAJBAWohAgsMAAsLIAhFBEBBfw8LIAQL"
+}

@@ -1,0 +1,124 @@
+# AnonymX
+
+Messenger con cifratura end-to-end che cerca di sapere il meno possibile di chi lo usa. È una **app web installabile (PWA)**: si usa su **PC** (Chrome/Edge, Windows, macOS, Linux) e su **Android** (Chrome), con un'unica base di codice.
+
+**Provala ora:** <https://yomamasded.github.io/AnonymX/>
+**Backend (server di segnalazione):** `wss://anonymx-signaling.robloxhunter70.workers.dev`
+
+> **Stato: sperimentale, versione 0.3.** Nessun audit di terze parti. La cifratura usa un port TypeScript **non ufficiale e non verificato** del protocollo Signal. Va bene per provare e per un uso tra amici; non per proteggere chi rischia molto. I limiti sono elencati più sotto e, per intero, in [`docs/ARCHITETTURA.md`](docs/ARCHITETTURA.md) §15.
+
+## Che cosa fa
+
+- **Messaggi cifrati end-to-end** (Double Ratchet di Signal + una busta sigillata AES-256-GCM). Il server inoltra buste che non sa aprire e non conserva niente.
+- **Nessun numero di telefono, nessuna email.** Account standard (nome utente + password + nome visibile) con archivio locale cifrato (Argon2id) e **nessun recupero della password**; oppure **ospite** (token di 75 caratteri, solo testo, tutto in memoria).
+- **Livelli di relazione** decisi da chi riceve: *Sconosciuto* (testo), *Amico* (foto, note vocali, video, chiamate vocali), *Amico Fidato* (file non compressi). Di default allegati e chiamate vanno direttamente da dispositivo a dispositivo senza passare da server relay (l'altra persona può vedere il tuo IP). Se il server offre un relay TURN e vuoi nascondere il tuo IP agli Amici, puoi attivare «Nascondi il tuo IP con un relay» in Impostazioni → Privacy.
+- **Gruppi E2EE multi-canale** (canali di testo, annunci, forum) con **sondaggi** e cifratura per canale.
+- **Chiamate vocali** uno a uno (solo audio, niente video), dirette o via TURN.
+- **Foto «una sola volta»**, stile WhatsApp: non si scaricano da sole, si aprono una volta e poi spariscono dal tuo dispositivo e, tramite una ricevuta, anche da quello di chi le ha inviate. È una cortesia, non una protezione: non blocca gli screenshot né un client modificato.
+- **Richieste di contatto «cieche»**, filtro anti-ospite, cancellazione reciproca delle chat, autodistruzione dell'account per inattività (15/30/90 giorni). Il server scarta in silenzio gli invii non consegnabili, così un invio non serve più a scoprire se qualcuno è online.
+- **Terminale chiuso**: i blocchi di codice condivisi in chat si aprono in una sandbox isolata nel browser; la shell virtuale non esegue nulla sul sistema.
+- **Plugin locali** (temi e filtri WebAssembly isolati, senza rete): [`docs/PLUGIN.md`](docs/PLUGIN.md).
+- **185 lingue** all'avvio (default inglese, RTL automatico) e cambio lingua in qualsiasi momento.
+- **Interfaccia minimalista** nera con accento arancione `#FF6600`, tutta personalizzabile; tenda di privacy sulla vista multitasking; blocco automatico.
+- **Server di segnalazione** senza log, con lo stato solo in RAM.
+
+## Com'è pubblicata
+
+| Pezzo | Dove | Note |
+|---|---|---|
+| App (PWA) | **GitHub Pages** — <https://yomamasded.github.io/AnonymX/> | compilata e pubblicata dal workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) a ogni push su `main` |
+| Server di segnalazione | **Cloudflare Workers + Durable Objects** — `wss://anonymx-signaling.robloxhunter70.workers.dev` | sorgenti in [`signaling-worker/`](signaling-worker/README.md); una sola stanza in RAM, stesso protocollo v2 |
+| Alternativa self-hosted | Node.js + Caddy/coturn | sorgenti in [`signaling-server/`](signaling-server/README.md), guida in [`deploy/README.md`](deploy/README.md) |
+
+L'app pubblicata è la **PWA TypeScript completa** (`app/`), con l'indirizzo del Worker Cloudflare come server predefinito (`VITE_ANONYMX_SERVER` in fase di build). Il server di segnalazione accetta l'upgrade WebSocket solo dall'origine `https://yomamasded.github.io` (`ANONYMX_ALLOWED_ORIGINS` in [`signaling-worker/wrangler.toml`](signaling-worker/wrangler.toml)).
+
+Per usare un altro server: nella schermata di accesso apri **«Server di segnalazione»** e inserisci il tuo indirizzo `wss://…` (oppure `ws://` in locale). La scelta resta solo su quel dispositivo.
+
+## Provalo in locale (PC)
+
+Serve [Node.js 22](https://nodejs.org). Dalla cartella del progetto:
+
+```
+cd signaling-server && npm ci --omit=dev && npm run build && cd ..
+cd app && npm ci && npm run build && cd ..
+node tools/local.mjs
+```
+
+Se parti dal pacchetto zip (le cartelle `dist` sono già compilate) bastano:
+
+```
+cd signaling-server && npm ci --omit=dev && cd ..
+node tools/local.mjs
+```
+
+Apri **http://localhost:8080** e installala dal menu del browser («Installa AnonymX»). Per provare la chat tra due persone usa due browser o profili diversi. Il gateway locale serve `app-rs/dist` (la build Rust) se presente, altrimenti `app/dist`; per forzare la versione TypeScript: `node tools/local.mjs --dist app/dist`. Dettagli e messa online con dominio tuo (HTTPS, Android, TURN): [`deploy/README.md`](deploy/README.md).
+
+## Frontend Rust/WASM (porting in corso)
+
+In [`app-rs/`](app-rs/README.md) è in corso la riscrittura del frontend in **Rust + WebAssembly** (`wasm-bindgen` + `web-sys`, nessun framework JavaScript). In questa tappa (0.4.0) funzionano davvero: scelta della lingua all'avvio (185 lingue, default inglese, RTL), avvertenza iniziale, archivio locale cifrato (Argon2id + AES-256-GCM), modalità ospite con token, «Copia password», tema con personalizzazione e import/export, tenda di privacy, blocco automatico, impostazioni lingua. La messaggistica (rete Signal/WebRTC, gruppi, plugin, service worker, terminale chiuso) resta nel frontend TypeScript e sarà portata nelle tappe successive; le schermate mancanti lo dicono esplicitamente («non ancora portato in Rust»): nessuna funzione finta.
+
+## Com'è fatto
+
+| Cartella | Contenuto |
+|---|---|
+| [`app/`](app/README.md) | La PWA TypeScript: motore, cifratura, archivio, interfaccia, plugin, service worker, test |
+| [`app-rs/`](app-rs/README.md) | Frontend Rust/WASM: onboarding, archivio locale cifrato, tema, privacy, impostazioni |
+| [`signaling-server/`](signaling-server/README.md) | Server di segnalazione per Node.js (WebSocket, solo RAM, dietro reverse proxy TLS) |
+| [`signaling-worker/`](signaling-worker/README.md) | Port del server di segnalazione su Cloudflare Workers + Durable Objects |
+| [`deploy/`](deploy/README.md) | Caddy, coturn, unità systemd, esempio di configurazione, guida di installazione |
+| [`plugins/`](docs/PLUGIN.md) | Plugin di esempio (sorgenti e `.axplugin` già compilati) |
+| [`tools/`](tools) | Avvio locale, gateway di prova, compilatore di plugin, generatore di icone |
+| [`docs/`](docs) | [Architettura e limiti](docs/ARCHITETTURA.md), [guida dei plugin](docs/PLUGIN.md) |
+| [`.github/workflows/`](.github/workflows) | Pubblicazione automatica dell'app su GitHub Pages |
+
+### Protocollo di segnalazione (v2, in breve)
+
+- Il server invia `HELLO{ver, challenge}` (32 byte casuali); il client risponde `AUTH{fp, pub, sig, kind, acceptsGuests, aud}` firmando con **Ed25519** il blob `"ANONYMX-AUTH-v2" ‖ kind ‖ acceptsGuests ‖ pub ‖ challenge ‖ u16be(len(aud)) ‖ aud`.
+- `aud` è l'**audience** (schema+host+porta del server): una firma prodotta per un server non vale su un altro. In produzione è obbligatoria e deve usare `wss://`.
+- Dopo `AUTH_OK` il client invia `RELAY{to, payload}`: `payload` è una busta cifrata opaca; il server la consegna se il destinatario è connesso (e accetta ospiti, se il mittente è ospite), altrimenti la scarta **in silenzio** — nessun oracolo di presenza.
+- Limiti per origine (pseudonimizzata con HMAC e sale casuale), per sessione e globali; challenge a scadenza; nessun log di identificatori; niente persistenza.
+
+## Sviluppo e verifica
+
+```
+cd app && npm test                 # 372 test unitari e di integrazione (Vitest)
+cd app && npm run e2e              # prove nel browser (Chromium + Playwright), server e coturn veri
+cd signaling-server && npm test    # test del server Node
+cd signaling-worker && npm run typecheck && npm test   # port Cloudflare (unit)
+cd signaling-worker && npm run smoke -- --url wss://anonymx-signaling.robloxhunter70.workers.dev \
+    --origin https://yomamasded.github.io --audience wss://anonymx-signaling.robloxhunter70.workers.dev
+```
+
+- `signaling-worker/scripts/smoke.mjs` parla il protocollo vero contro il Worker (locale con `npx wrangler dev` oppure pubblicato): 426 su HTTP semplice, 403 con Origin sbagliata, `HELLO → AUTH → AUTH_OK`, `PING → PONG`, `RELAY → DELIVER`, destinatario inesistente scartato in silenzio, `BAD_AUDIENCE`, `BAD_SIGNATURE`, JSON non valido.
+- `signaling-worker` riusa `protocol.ts`, `registry.ts`, `ratelimit.ts` e `logger.ts` del server Node: le due implementazioni condividono le stesse regole e gli stessi vettori di test.
+- Le prove nel browser sono fatte su **Chromium headless e `localhost`**: niente è stato provato su telefoni o PC reali.
+
+### Pubblicare l'app su GitHub Pages
+
+Il workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) compila `app/` con Node 22 ed esegue i test; poi pubblica `app/dist` con `actions/deploy-pages`. In GitHub: *Settings → Pages → Source: GitHub Actions*. L'indirizzo del server predefinito è la variabile `VITE_ANONYMX_SERVER` nel workflow.
+
+### Pubblicare il server di segnalazione su Cloudflare
+
+```
+cd signaling-worker
+npm install
+npx wrangler login        # oppure: --scopes account:read user:read workers:write workers_scripts:write
+npx wrangler deploy
+```
+
+`wrangler.toml` contiene già `ANONYMX_AUDIENCE` (l'URL `wss://…workers.dev` del Worker), `ANONYMX_ALLOWED_ORIGINS` e il binding del Durable Object. Dopo il primo deploy, se Cloudflare assegna un indirizzo diverso, aggiorna `ANONYMX_AUDIENCE` e ridepubblica. Dettagli e differenze rispetto al server Node: [`signaling-worker/README.md`](signaling-worker/README.md).
+
+## I limiti principali, in breve
+
+- **Niente notifiche push**: l'app deve essere aperta per ricevere; i messaggi per un contatto offline restano in coda sul tuo dispositivo.
+- **Il server vede** chi è connesso, quando e quanto traffico passa (chi conosce l'ID non può più dedurlo dagli invii: vengono scartati in silenzio). Allegati e chiamate richiedono entrambi online; il relay TURN vede gli IP di entrambi. Senza TURN, foto/video/chiamate con un semplice «Amico» non partono, salvo attivare il collegamento diretto (l'altro vede il tuo IP).
+- **Il backend pubblicato non offre TURN**: le chiamate e gli allegati tra «Amici» usano il collegamento diretto (P2P) oppure un TURN configurato a parte. Su Cloudflare lo stato del server è in un'unica istanza del Durable Object: se viene riavviata, le sessioni si riconnettono da sole. La «zero-log» vale per il codice dell'applicazione (nessuna persistenza, osservabilità disattivata); l'infrastruttura Cloudflare vede comunque i metadati di rete.
+- **Nessun blocco reale degli screenshot** (una PWA non può): solo la tenda di privacy e le foto «una sola volta», che sono una cortesia.
+- **Niente videochiamate**: solo chiamate vocali.
+- **Port non ufficiale e non verificato** di Signal.
+- **Chi pubblica l'app può servirne una alterata** (vale per ogni app web). La CSP dell'app vieta script inline, `eval` e script remoti.
+- **Frontend Rust/WASM incompleto**: copre accesso e impostazioni, non ancora la messaggistica.
+
+## Licenza
+
+[AGPL-3.0-or-later](LICENSE).

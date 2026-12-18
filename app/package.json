@@ -1,0 +1,43 @@
+{
+  "name": "anonymx-app",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "description": "AnonymX — messenger E2EE privacy-first, PWA installabile (Android + PC)",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/sw/tsconfig.json && tsc --noEmit -p src/plugins/worker/tsconfig.json",
+    "test": "vitest run",
+    "preview": "vite preview",
+    "e2e": "node e2e/pwa.mjs && node e2e/pwa-update.mjs && node e2e/a11y.mjs && node e2e/rtc.mjs && node e2e/media.mjs && node e2e/plugins.mjs && node e2e/tabs.mjs && node e2e/launcher.mjs",
+    "e2e:media": "node e2e/media.mjs",
+    "e2e:media:mobile": "VIEWPORT=390x844 node e2e/media.mjs",
+    "e2e:plugins": "node e2e/plugins.mjs",
+    "e2e:tabs": "node e2e/tabs.mjs",
+    "e2e:launcher": "node e2e/launcher.mjs",
+    "e2e:plugins:mobile": "VIEWPORT=390x844 node e2e/plugins.mjs",
+    "e2e:a11y": "node e2e/a11y.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@preact/signals": "2.11.3",
+    "@privacyresearch/libsignal-protocol-protobuf-ts": "0.0.9",
+    "@privacyresearch/libsignal-protocol-typescript": "0.0.16",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "@types/node": "22.20.5",
+    "axe-core": "4.11.0",
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.5",
+    "playwright-core": "1.64.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "3.2.7",
+    "wabt": "1.0.39"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "format": "anonymx-plugin/1",
+  "id": "tramonto",
+  "name": "Tramonto",
+  "version": "1.0.0",
+  "author": "AnonymX (esempio)",
+  "description": "Un tema caldo: sfondo viola scurissimo e accento corallo.",
+  "kind": "theme",
+  "theme": {
+    "id": "tramonto",
+    "name": "Tramonto",
+    "bg": "#12060F",
+    "accent": "#FF5E6C",
+    "text": "#F7E9EE",
+    "radius": 18,
+    "fontScale": 1,
+    "density": "comfortable"
+  }
+}
