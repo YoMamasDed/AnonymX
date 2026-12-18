@@ -1,11 +1,40 @@
 # AnonymX
 
-Messenger con cifratura end-to-end che cerca di sapere il meno possibile di chi lo usa. È una **app web installabile (PWA)**: si usa su **PC** (Chrome/Edge, Windows, macOS, Linux) e su **Android** (Chrome), con un'unica base di codice.
+Messenger con cifratura end-to-end che cerca di sapere il meno possibile di chi lo usa. È una **app web installabile (PWA)**: si usa su **PC** (Windows, macOS, Linux con Chrome o Edge) e su **telefono** (Android con Chrome, iPhone e iPad con Safari), con un'unica base di codice.
 
 **Provala ora:** <https://yomamasded.github.io/AnonymX/>
 **Backend (server di segnalazione):** `wss://anonymx-signaling.robloxhunter70.workers.dev`
 
 > **Stato: sperimentale, versione 0.3.** Nessun audit di terze parti. La cifratura usa un port TypeScript **non ufficiale e non verificato** del protocollo Signal. Va bene per provare e per un uso tra amici; non per proteggere chi rischia molto. I limiti sono elencati più sotto e, per intero, in [`docs/ARCHITETTURA.md`](docs/ARCHITETTURA.md) §15.
+
+## Installare l'app
+
+AnonymX non si scarica da un app store: si apre l'indirizzo nel browser e si aggiunge come app. Dopo l'installazione si apre in una finestra propria con la sua icona, come qualunque altra applicazione; l'interfaccia resta disponibile anche offline (per ricevere i messaggi serve la connessione).
+
+| Sistema | Browser | Come installarla |
+|---|---|---|
+| **Android** | Chrome (anche Edge e Samsung Internet) | Apri <https://yomamasded.github.io/AnonymX/> → menu **⋮** → **Installa app** → **Installa**. In alcune versioni la voce è **Aggiungi alla schermata Home**. |
+| **iPhone / iPad** | Safari | Apri l'indirizzo → pulsante **Condividi** (il quadrato con la freccia) → **Aggiungi a Home** → **Aggiungi**. L'icona compare nella schermata Home. |
+| **Windows** | Chrome o Edge | Chrome: icona di installazione nella barra degli indirizzi (un monitor con una freccia) → **Installa**; oppure menu **⋮** → **Installa AnonymX**. Edge: menu **⋯** → **App** → **Installa questo sito come app**. |
+| **macOS** | Chrome, Edge o Safari | Chrome: icona di installazione nella barra degli indirizzi → **Installa**. Edge: **⋯** → **App** → **Installa questo sito come app**. Safari (macOS 14 Sonoma o successivo): **File** → **Aggiungi al Dock**. |
+| **Linux** | Chrome, Chromium o Edge | Chrome e Chromium: icona di installazione nella barra degli indirizzi → **Installa**. Edge: **⋯** → **App** → **Installa questo sito come app**. |
+
+Note:
+
+- **Firefox** apre l'app in una normale scheda del browser ma non la installa come applicazione: per avere l'icona usa Chrome, Edge o Safari.
+- Su **Android** e **iPhone/iPad** non ci sono notifiche push: l'app deve restare aperta per ricevere i messaggi.
+- Su **iPhone/iPad** l'app aggiunta alla schermata Home ha un archivio separato da Safari; su **Android** l'archivio è legato al browser usato per installarla. Togliendo l'icona o cancellando i dati del sito si perdono account e chat su quel dispositivo.
+- **Aggiornamenti**: all'apertura l'app avvisa con «C'è una versione nuova» e li applica al riavvio successivo.
+- **Permessi**: microfono e allegati vengono chiesti solo quando servono, non all'installazione.
+
+## Primo avvio
+
+1. Compare un'avvertenza con i limiti principali: leggila e accetta per continuare.
+2. Scegli la lingua: all'avvio è l'inglese, e si può cambiare in qualsiasi momento tra 185 lingue (quelle da destra a sinistra vengono disposte automaticamente).
+3. Crea un **account standard** (nome utente, password di almeno 10 caratteri, nome visibile) oppure entra come **ospite** (ricevi un token di 75 caratteri: conservalo, è l'unico modo per rientrare). La password non si può recuperare.
+4. Un account standard vive solo sul dispositivo in cui è stato creato: non si sincronizza tra PC e telefono. Un account ospite, invece, si ritrova su un altro dispositivo inserendo lo stesso token.
+
+Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se vi siete già scambiati l'ID). Per provare la chat da soli si possono aprire due profili del browser, oppure due dispositivi diversi.
 
 ## Che cosa fa
 
@@ -53,9 +82,9 @@ node tools/local.mjs
 
 Apri **http://localhost:8080** e installala dal menu del browser («Installa AnonymX»). Per provare la chat tra due persone usa due browser o profili diversi. Il gateway locale serve `app-rs/dist` (la build Rust) se presente, altrimenti `app/dist`; per forzare la versione TypeScript: `node tools/local.mjs --dist app/dist`. Dettagli e messa online con dominio tuo (HTTPS, Android, TURN): [`deploy/README.md`](deploy/README.md).
 
-## Frontend Rust/WASM (porting in corso)
+## Frontend Rust/WASM (anteprima)
 
-In [`app-rs/`](app-rs/README.md) è in corso la riscrittura del frontend in **Rust + WebAssembly** (`wasm-bindgen` + `web-sys`, nessun framework JavaScript). In questa tappa (0.4.0) funzionano davvero: scelta della lingua all'avvio (185 lingue, default inglese, RTL), avvertenza iniziale, archivio locale cifrato (Argon2id + AES-256-GCM), modalità ospite con token, «Copia password», tema con personalizzazione e import/export, tenda di privacy, blocco automatico, impostazioni lingua. La messaggistica (rete Signal/WebRTC, gruppi, plugin, service worker, terminale chiuso) resta nel frontend TypeScript e sarà portata nelle tappe successive; le schermate mancanti lo dicono esplicitamente («non ancora portato in Rust»): nessuna funzione finta.
+In [`app-rs/`](app-rs/README.md) è in corso il porting del frontend in **Rust + WebAssembly** (`wasm-bindgen` + `web-sys`, nessun framework JavaScript). La versione 0.4.0 copre: scelta della lingua all'avvio (185 lingue, default inglese, RTL), avvertenza iniziale, archivio locale cifrato (Argon2id + AES-256-GCM), modalità ospite con token, «Copia password», tema con personalizzazione e import/export, tenda di privacy, blocco automatico, impostazioni lingua. Messaggistica (rete Signal/WebRTC, gruppi, plugin), service worker e terminale chiuso sono ancora nel frontend TypeScript e saranno portati nelle versioni successive; le schermate corrispondenti indicano «non ancora disponibile in questa versione». L'app pubblicata su GitHub Pages è la PWA TypeScript completa.
 
 ## Com'è fatto
 
@@ -81,7 +110,7 @@ In [`app-rs/`](app-rs/README.md) è in corso la riscrittura del frontend in **Ru
 ## Sviluppo e verifica
 
 ```
-cd app && npm test                 # 372 test unitari e di integrazione (Vitest)
+cd app && npm test                 # test unitari e di integrazione (Vitest)
 cd app && npm run e2e              # prove nel browser (Chromium + Playwright), server e coturn veri
 cd signaling-server && npm test    # test del server Node
 cd signaling-worker && npm run typecheck && npm test   # port Cloudflare (unit)
@@ -91,7 +120,7 @@ cd signaling-worker && npm run smoke -- --url wss://anonymx-signaling.robloxhunt
 
 - `signaling-worker/scripts/smoke.mjs` parla il protocollo vero contro il Worker (locale con `npx wrangler dev` oppure pubblicato): 426 su HTTP semplice, 403 con Origin sbagliata, `HELLO → AUTH → AUTH_OK`, `PING → PONG`, `RELAY → DELIVER`, destinatario inesistente scartato in silenzio, `BAD_AUDIENCE`, `BAD_SIGNATURE`, JSON non valido.
 - `signaling-worker` riusa `protocol.ts`, `registry.ts`, `ratelimit.ts` e `logger.ts` del server Node: le due implementazioni condividono le stesse regole e gli stessi vettori di test.
-- Le prove nel browser sono fatte su **Chromium headless e `localhost`**: niente è stato provato su telefoni o PC reali.
+- Le prove nel browser girano su **Chromium headless e `localhost`**: telefoni e PC reali non sono coperti dalla suite automatica.
 
 ### Pubblicare l'app su GitHub Pages
 
@@ -111,7 +140,7 @@ npx wrangler deploy
 ## I limiti principali, in breve
 
 - **Niente notifiche push**: l'app deve essere aperta per ricevere; i messaggi per un contatto offline restano in coda sul tuo dispositivo.
-- **Il server vede** chi è connesso, quando e quanto traffico passa (chi conosce l'ID non può più dedurlo dagli invii: vengono scartati in silenzio). Allegati e chiamate richiedono entrambi online; il relay TURN vede gli IP di entrambi. Senza TURN, foto/video/chiamate con un semplice «Amico» non partono, salvo attivare il collegamento diretto (l'altro vede il tuo IP).
+- **Il server vede** chi è connesso, quando e quanto traffico passa (gli invii a chi non è raggiungibile vengono scartati in silenzio, quindi non rivelano se una persona è online). Allegati e chiamate richiedono entrambi online; il relay TURN vede gli IP di entrambi. Senza TURN, foto/video/chiamate con un semplice «Amico» non partono, salvo attivare il collegamento diretto (l'altro vede il tuo IP).
 - **Il backend pubblicato non offre TURN**: le chiamate e gli allegati tra «Amici» usano il collegamento diretto (P2P) oppure un TURN configurato a parte. Su Cloudflare lo stato del server è in un'unica istanza del Durable Object: se viene riavviata, le sessioni si riconnettono da sole. La «zero-log» vale per il codice dell'applicazione (nessuna persistenza, osservabilità disattivata); l'infrastruttura Cloudflare vede comunque i metadati di rete.
 - **Nessun blocco reale degli screenshot** (una PWA non può): solo la tenda di privacy e le foto «una sola volta», che sono una cortesia.
 - **Niente videochiamate**: solo chiamate vocali.

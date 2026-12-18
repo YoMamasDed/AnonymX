@@ -1,8 +1,8 @@
 # AnonymX — Architettura (v0.3)
 
-AnonymX è un messenger con cifratura end-to-end pensato per sapere il meno possibile di chi lo usa. Questo documento descrive **come è fatto davvero** il codice di questa versione, e dice chiaramente dove la protezione finisce. Se una frase qui sembra troppo ottimista rispetto al codice, vale il codice: segnalalo.
+AnonymX è un messenger con cifratura end-to-end pensato per sapere il meno possibile di chi lo usa. Questo documento descrive **come è fatto** il codice di questa versione e dice chiaramente dove la protezione finisce. Dove una frase sembra più ottimista del codice, vale il codice.
 
-Indice: 1 Obiettivi · 2 Visione d'insieme · 3 Rete e identità · 4 Cifratura dei messaggi · 5 Account e archivio locale · 6 Contatti, richieste, livelli · 7 Allegati e chiamate · 8 Zero-log · 9 Plugin · 10 Minacce e limiti · 11 Interfaccia di privacy · 12 PWA e deploy · 13 Scelte rispetto alla richiesta iniziale · 14 Verifica e revisione · 15 Elenco dei limiti noti
+Indice: 1 Obiettivi · 2 Visione d'insieme · 3 Rete e identità · 4 Cifratura dei messaggi · 5 Account e archivio locale · 6 Contatti, richieste, livelli · 7 Allegati e chiamate · 8 Zero-log · 9 Plugin · 10 Minacce e limiti · 11 Interfaccia di privacy · 12 PWA e deploy · 13 Scelte di progetto · 14 Verifica e test · 15 Elenco dei limiti noti
 
 ---
 
@@ -107,11 +107,11 @@ Server → client: `HELLO{ver,challenge,serverTime,minVer}`, `AUTH_OK{sessionId,
 
 Per ogni chat c'è una sessione **Signal**: X3DH per l'avvio e **Double Ratchet** per ogni messaggio (chiavi nuove a ogni messaggio, *forward secrecy* e recupero dopo una compromissione). La libreria cifra con AES-256-CBC e HMAC-SHA-256; sopra, la busta sigillata aggiunge un secondo strato AES-256-GCM.
 
-**Importante: la libreria è un port TypeScript non ufficiale e non sottoposto ad audit** (`@privacyresearch/libsignal-protocol-typescript`), non la libreria ufficiale libsignal. L'ho scelta (con tua conferma) perché libsignal ufficiale non è utilizzabile da una PWA senza un lavoro di compilazione e di *binding* molto più grande, e non è sicura quanto l'ufficiale. Il modulo `core/signal.ts` è l'unico punto che la tocca, così da poterla sostituire. Va bene per sperimentare; non è adatta a proteggere chi rischia molto.
+**Importante: la libreria è un port TypeScript non ufficiale e non sottoposto ad audit** (`@privacyresearch/libsignal-protocol-typescript`), non la libreria ufficiale libsignal. È stata scelta perché libsignal ufficiale richiederebbe, da una PWA, un lavoro di compilazione e di *binding* molto più grande; non offre le stesse garanzie della libreria ufficiale. Il modulo `core/signal.ts` è l'unico punto che la tocca, così da poterla sostituire. Va bene per sperimentare; non è adatta a proteggere chi rischia molto.
 
 Due decisioni di progetto in `core/signal.ts`:
 
-1. **Transazionalità.** Ogni operazione Signal gira dentro una transazione che conferma *insieme* lo stato del ratchet e le scritture dell'app (messaggio, coda, contatto) in un unico `batch` atomico. Se l'app si chiudesse tra «ho decifrato» e «ho salvato», nulla cambia, nemmeno il ratchet: niente chiavi di messaggio consumate e messaggio perso.
+1. **Transazionalità.** Ogni operazione Signal gira dentro una transazione che conferma *insieme* lo stato del ratchet e le scritture dell'app (messaggio, coda, contatto) in un unico `batch` atomico. Se l'app si chiudesse tra la decifratura e il salvataggio, nulla cambia, nemmeno il ratchet: niente chiavi di messaggio consumate e messaggio perso.
 2. **Fiducia esplicita.** Le chiavi d'identità Signal dei contatti non si accettano mai «al primo contatto» dentro la libreria: sono registrate prima, a partire da una firma Ed25519 già verificata, e una chiave diversa è rifiutata. Una chiave cambiata non viene accettata in silenzio.
 
 Formato sul filo, sopra la busta: `tipo(1) ‖ chiaveEd25519Mittente(32) ‖ corpo`, con tre tipi: `REQ` (richiesta di contatto, **firmata** perché precede la sessione), `SIG` (messaggio del ratchet; `mid` fuori dal ciphertext per riconoscere i duplicati e rinviare l'`ack`), `ACC` (accettazione: contiene la chiave Signal di chi accetta firmata insieme all'hash del primo ciphertext). Le firme coprono valori tipizzati in forma binaria canonica, non testo JSON.
@@ -243,7 +243,7 @@ Consideriamo: (a) chi **intercetta la rete**; (b) chi **gestisce il server di se
 
 ### 10.3 Presenza: il relay non risponde sugli invii
 
-Il server **non comunica più l'esito di un invio**: una busta `RELAY` che non può essere consegnata (destinatario offline, destinatario che rifiuta gli ospiti, impronta mai vista, auto-instadramento del mittente) viene **scartata in silenzio**, senza frame di risposta e senza ritardo artificiale. Per il mittente un invio verso un contatto online e uno verso un contatto offline danno lo stesso risultato: nessun `RELAY_ERR`. **Usare il relay non permette quindi di capire se una persona è connessa**: non esiste più il «fallisce subito se offline, tace se online» che rivelava la presenza.
+Il server **non comunica l'esito di un invio**: una busta `RELAY` che non può essere consegnata (destinatario offline, destinatario che rifiuta gli ospiti, impronta mai vista, auto-instadramento del mittente) viene **scartata in silenzio**, senza frame di risposta e senza ritardo artificiale. Per il mittente un invio verso un contatto online e uno verso un contatto offline danno lo stesso risultato: nessun `RELAY_ERR`. **Usare il relay non permette quindi di capire se una persona è connessa**: non esiste una risposta che riveli la presenza.
 
 Il mittente onesto non ha bisogno di quell'errore: il messaggio resta in coda (`sent` al primo invio, `queued` alle ritrasmissioni senza conferma) e viene ritrasmesso finché non arriva l'ack applicativo cifrato dal destinatario, con attese crescenti (15 s fino a 5 min per i messaggi, 5 min fino a un'ora per le richieste). Chiamate e scaricamenti non hanno un rifiuto immediato: restano in attesa finché non scade il timeout o l'utente annulla.
 
@@ -270,7 +270,7 @@ Sul client: coda massima di buste in elaborazione (256; oltre, si scartano e il 
 ## 11. Interfaccia di privacy
 
 - **Tenda di privacy**: copre l'interfaccia quando l'app esce dal primo piano (modalità: mai, quando va in secondo piano, anche quando la finestra perde il focus), così l'anteprima nelle app recenti non mostra le chat.
-- **Blocco degli screenshot**: **non è possibile** da una PWA (non esiste l'equivalente di `FLAG_SECURE`). La tenda riduce l'esposizione, non la elimina. Chi voleva il blocco vero ottiene un'app Android nativa, che qui non c'è (§13).
+- **Blocco degli screenshot**: **non è possibile** da una PWA (non esiste l'equivalente di `FLAG_SECURE`). La tenda riduce l'esposizione, non la elimina. Un blocco reale richiederebbe un contenitore Android nativo, che questa versione non include (§13).
 - **Foto «una sola volta»** (stile WhatsApp): si inviano dal menu allegati scegliendo «Foto una sola volta» (solo immagini, una per volta, flag `once` nell'offerta). Non si scaricano né si mostrano da sole: partono solo con un tocco esplicito su «Apri una sola volta»; alla chiusura dell'anteprima il contenuto viene cancellato dall'archivio locale (`state: 'viewed'`), non si può più riaprire né salvare, e una ricevuta cifrata `{k:'viewed'}` dice al mittente di cancellare la sua copia (ritrasmessa finché non viene confermata). È una **cortesia**, non una protezione DRM: un client modificato può salvare il contenuto prima di eliminarlo, gli screenshot di sistema non sono bloccati e chi apre la foto può comunque fotografare lo schermo con un altro apparecchio.
 - **Tema**: nero con accento arancione `#FF6600` per impostazione, interamente personalizzabile (colori, raggio, scala dei caratteri, densità).
 - **Primo avvio**: un avviso con i limiti principali, da accettare prima di usare l'app.
@@ -288,39 +288,36 @@ Per installare e verificare: `deploy/README.md`. Per provare in locale con un co
 
 ---
 
-## 13. Scelte rispetto alla richiesta iniziale
+## 13. Scelte di progetto
 
-| Richiesto / proposto | Realizzato | Perché |
+| Alternativa | Scelta | Motivo |
 |---|---|---|
-| App «per Android e PC» (all'inizio: Flutter) | **Solo PWA installabile** (scelta dell'utente) | un'unica base di codice per Android e PC; niente SDK né emulatori nell'ambiente di lavoro |
-| libsignal ufficiale | **Port TypeScript non ufficiale** (scelta dell'utente) | utilizzabile da una PWA; **senza audit**, vedi §4 |
+| App nativa (Flutter o Kotlin) | **PWA installabile** | un'unica base di codice per Android e PC, senza SDK né emulatori |
+| libsignal ufficiale | **Port TypeScript non ufficiale** | utilizzabile da una PWA senza binding nativi; **senza audit**, vedi §4 |
 | Blocco screenshot e vista multitasking oscurata | **Tenda di privacy**; nessun blocco reale | un'app web non può impostare `FLAG_SECURE` |
-| «Come fa WhatsApp nelle foto a una visual» | **Foto «una sola volta»**: niente auto-scaricamento, apertura singola, cancellazione locale e ricevuta al mittente | è una cortesia, non un blocco tecnico |
-| Presenza non deducibile dall'ID | **Scarto silenzioso** degli invii non consegnabili; il mittente ritrasmette fino all'ack cifrato | il server vede comunque le connessioni |
-| Foto/video/chiamate con un semplice «Amico» senza TURN | **Errore esplicito** di default; **collegamento diretto opt-in** (Impostazioni → Privacy) | l'utente decide se accettare che l'altro veda il proprio IP |
-| Notifiche | **Nessuna push** | richiederebbero un servizio esterno che vedrebbe chi scrive a chi |
-| Gruppi tramite invito con approvazione | **Non implementati** | restano fuori da questa versione |
-| Chiamate | **Solo vocali** | decisione di perimetro |
+| Foto «visualizzabili una volta» | **Foto «una sola volta»**: niente auto-scaricamento, apertura singola, cancellazione locale e ricevuta al mittente | è una cortesia, non un blocco tecnico |
+| Presenza deducibile dall'esito di un invio | **Scarto silenzioso** degli invii non consegnabili; il mittente ritrasmette fino all'ack cifrato | il server vede comunque le connessioni |
+| Foto, video e chiamate verso un «Amico» senza TURN | **Errore esplicito** di default; **collegamento diretto facoltativo** (Impostazioni → Privacy) | l'utente decide se accettare che l'altro veda il proprio IP |
+| Notifiche push | **Nessuna** | richiederebbero un servizio esterno che vedrebbe chi scrive a chi |
+| Chiamate | **Solo vocali** | perimetro della versione |
 | Server di segnalazione zero-log | **Sì, con i limiti di §8** | |
 
-Se serve un blocco degli screenshot reale, il passo successivo sarebbe incapsulare la PWA in un'app Android (TWA/Capacitor) e attivare `FLAG_SECURE`: non è stato fatto né provato.
+Un blocco degli screenshot reale richiederebbe di incapsulare la PWA in un contenitore Android nativo (TWA o Capacitor) con `FLAG_SECURE` attivo: AnonymX non lo include.
 
 ---
 
-## 14. Verifica e revisione
+## 14. Verifica e test
 
-**Test automatici** (stato al momento della consegna, ricontrollato nella verifica finale): app, Vitest con archivio e rete simulati e contro il server vero; server, `node:test` (unitari e di integrazione); **prove nel browser** con Chromium vero (Playwright): installabilità e aggiornamento della PWA, accessibilità (axe-core, nessuna violazione), due browser con server reale e **coturn reale** (foto, note vocali, video, file, chiamata, relay contro collegamento diretto), plugin (desktop e telefono), esclusione di scheda, avvio locale. Nessuna prova è stata fatta su un telefono o su un PC reali: tutto su Chromium *headless* e `localhost`.
+**Test automatici.** App: Vitest, con archivio e rete simulati e contro il server vero. Server di segnalazione: `node:test` (unitari e di integrazione). **Prove nel browser** con Chromium vero (Playwright): installabilità e aggiornamento della PWA, accessibilità (axe-core, nessuna violazione), due browser con server reale e **coturn reale** (foto, note vocali, video, file, chiamata, relay contro collegamento diretto), plugin (desktop e telefono), esclusione di scheda, avvio locale. Le prove girano su Chromium *headless* e `localhost`: non coprono telefoni né PC reali.
 
-**Revisione indipendente.** Un secondo agente (non una persona, non un audit professionale) ha riesaminato il codice, e le configurazioni di deploy sono state provate contro Caddy e coturn veri. Ne sono usciti difetti reali, tutti corretti (con test dove il codice lo permette):
+**Revisione.** Il codice e le configurazioni di deploy sono stati riesaminati e provati contro Caddy e coturn veri; non si tratta di un audit professionale. I difetti trovati sono stati corretti (con test dove il codice lo permette):
 
 - *Plugin in uscita «fail-open»*: un filtro di uscita che andava in errore veniva disattivato e il messaggio partiva in chiaro. Ora è *fail-closed* (§9).
 - *Server*: memoria non limitata verso un client che non legge; nessun tetto globale di connessioni né di verifiche di `AUTH`; rotazione di indirizzi IPv6 per aggirare i limiti; frame illimitati prima dell'autenticazione; nessun limite sui `PING`.
 - *Doppia apertura dello stesso account* in due schede (stati del ratchet divergenti): ora c'è un solo apritore.
 - *Code dei trasferimenti non limitate* e coda delle buste in arrivo non limitata.
 - *Configurazione di deploy*: CSP del Worker che si sommava a quella della pagina (e toglieva a un Worker il permesso di compilare WebAssembly), intestazione `X-Forwarded-For` spoofabile, credenziali TURN senza divieto verso reti private.
-- Dichiarazioni troppo ottimistiche nei testi e nei commenti, ora riscritte.
-
-Durante la stesura di questa documentazione ne ho trovate altre due, che ho corretto: un commento di deploy e un testo dell'app che scambiavano «Amico» e «Amico Fidato» riguardo al relay, e una frase del README del server (*«non conosce mittenti»*) che prometteva più del vero (§3.3).
+- Testi e commenti troppo ottimistici rispetto al codice, riscritti; in particolare un commento di deploy e un testo dell'app scambiavano «Amico» e «Amico Fidato» riguardo al relay, e il README del server prometteva che il server «non conosce i mittenti» più di quanto sia vero (§3.3).
 
 **Non corretto, per scelta o per limite del progetto** (§10.4 e §15): nessun blocco per mittente contro buste contraffatte; casella richieste riempibile da chi conosce l'ID; credenziali TURN a ogni identità autenticata; spazio dei nomi ospite di circa 25 bit; lo stato dell'archivio non è protetto da *rollback*.
 
@@ -330,7 +327,7 @@ Durante la stesura di questa documentazione ne ho trovate altre due, che ho corr
 
 1. **Nessuna notifica push**: l'app deve essere aperta per ricevere. Un messaggio a un contatto offline resta in coda sul dispositivo del mittente (fino a 7 giorni) e riparte solo finché l'app è aperta.
 2. **Entrambi online** per allegati e chiamate; un trasferimento interrotto riparte da capo; sul telefono il sistema può spegnere il microfono in secondo piano.
-3. **La presenza non è più deducibile dagli invii** (il relay scarta in silenzio, §10.3), ma il server di segnalazione vede comunque chi è connesso; l'ack di consegna arriva solo a chi il destinatario ha tra i contatti.
+3. **La presenza non è deducibile dagli invii** (il relay scarta in silenzio, §10.3), ma il server di segnalazione vede comunque chi è connesso; l'ack di consegna arriva solo a chi il destinatario ha tra i contatti.
 4. **Il server vede** chi è connesso, quando e quanto traffico passa; mentre inoltra sa da quale sessione arriva ogni busta (§3.3).
 5. **Collegamento diretto P2P di default**: allegati e chiamate non passano da server relay, ma in diretto l'altra persona può vedere il tuo IP. Se attivi «Nascondi il tuo IP con un relay» in Impostazioni → Privacy, il traffico con gli Amici passa dal relay TURN del server (se configurato), che vede gli IP di entrambi ma non il contenuto.
 6. Tra **Amici Fidati** il collegamento è diretto e ognuno vede l'IP dell'altro; il browser può esporre indirizzi locali (mDNS/STUN).

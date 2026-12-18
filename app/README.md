@@ -29,7 +29,7 @@ In sviluppo l'app parla con il server di segnalazione su `ws://<host>/ws`: la vi
 | `e2e/tabs.mjs` | un solo apritore per account |
 | `e2e/launcher.mjs` | l'avvio locale `tools/local.mjs` con due browser |
 
-Servono Chromium (`CHROMIUM_PATH`, di norma già presente nell'ambiente di prova) e, per `media.mjs`, il programma `turnserver` di coturn. Sono prove su **Chromium headless e `localhost`**: non sostituiscono la prova su telefoni e PC reali.
+Servono Chromium (`CHROMIUM_PATH`, di norma già presente nell'ambiente di prova) e, per `media.mjs`, il programma `turnserver` di coturn. Le prove girano su **Chromium headless e `localhost`** e non coprono telefoni e PC reali.
 
 ## Struttura di `src/`
 
@@ -42,7 +42,7 @@ sw/         service worker
 ui/         interfaccia (Preact): schermate, componenti, tema, privacy, PWA
 ```
 
-Regole che il codice si impone:
+Regole di sicurezza del codice:
 
 - **Il livello di relazione si applica in ricezione**: ciò che non è permesso viene scartato dal destinatario.
 - **Nulla di ciò che arriva dalla rete è fidato**: ogni campo è validato e ogni testo ripulito; gli errori verso il mittente sono silenziosi.

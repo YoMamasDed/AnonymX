@@ -165,7 +165,7 @@ fn profile_content(app: &App) -> Vec<El> {
         card("Profilo", "user", vec![kv(rows)]),
         El::new("section").class("card").child(not_ported_inner(
             "Modifica profilo",
-            "Nome, bio e foto del profilo, e l'ID di rete (impronta Ed25519) arrivano quando sarà portato il motore di identità e messaggistica.",
+            "Nome, bio e foto del profilo, e l'ID di rete (impronta Ed25519) non sono ancora disponibili in questa anteprima: richiedono il motore di identità e messaggistica.",
         )),
     ]
 }
@@ -176,7 +176,7 @@ fn not_ported_inner(title: &str, text: &str) -> El {
             "callout-warn",
             "info",
             div("")
-                .child(El::new("b").text(format!("{title}: non ancora portato in Rust.")))
+                .child(El::new("b").text(format!("{title}: non ancora disponibile in questa versione.")))
                 .child(p("").style("margin-top", "6px").text(text)),
         ),
     )
@@ -230,7 +230,7 @@ fn privacy_content(app: &App) -> Vec<El> {
         "inbox",
         vec![not_ported_inner(
             "Controlli sulle conversazioni",
-            "Chi può scriverti, account ospite, download automatico degli allegati e relay TURN sono impostazioni dell'account salvate nell'archivio del motore: arriveranno con il porting della messaggistica.",
+            "Chi può scriverti, account ospite, download automatico degli allegati e relay TURN sono impostazioni dell'account salvate nell'archivio del motore di messaggistica: non sono ancora disponibili in questa anteprima.",
         )],
     ));
     out
@@ -249,12 +249,12 @@ fn security_content(_app: &App) -> Vec<El> {
                     .child(li("La password non viene mai salvata: serve a ricavare la chiave con Argon2id (64 MiB di memoria, 3 passaggi, 1 thread)."))
                     .child(li("I dati dell'account sono cifrati con AES-256-GCM, nonce casuale di 12 byte e AAD che lega intestazione e nome utente."))
                     .child(li("Nel browser restano in chiaro solo nome utente, parametri, sale, nonce e testo cifrato. Password sbagliata e utente inesistente danno lo stesso errore."))
-                    .child(li("In questa tappa l'archivio contiene solo i dati base dell'account; contatti, messaggi e chiavi Signal saranno cifrati nello stesso modo quando il motore sarà portato.")),
+                    .child(li("In questa anteprima l'archivio contiene solo i dati base dell'account; contatti, messaggi e chiavi Signal saranno cifrati nello stesso modo quando il motore di messaggistica sarà disponibile.")),
             ],
         ),
         El::new("section").class("card").child(not_ported_inner(
             "Cambio password, autodistruzione e cancellazione account",
-            "Richiedono l'archivio completo multi-record (IndexedDB) con rotazione delle chiavi: arriveranno con il porting del caveau e del motore.",
+            "Richiedono l'archivio completo multi-record (IndexedDB) con rotazione delle chiavi: non sono ancora disponibili in questa anteprima.",
         )),
     ]
 }
@@ -438,7 +438,7 @@ fn about_content(app: &App, lang: &str) -> Vec<El> {
         "App",
         "download",
         vec![p("small muted").text(format!(
-            "AnonymX {version}, frontend Rust/WASM. Per installarla come app: menu di Chrome o Edge → «Installa AnonymX» (PC) oppure «Installa app» (Android). L'uso offline (service worker) arriva con il porting del guscio PWA."
+            "AnonymX {version}, frontend Rust/WASM (anteprima). Per installarla come app: su PC, Chrome o Edge → icona di installazione nella barra degli indirizzi (oppure menu → «Installa AnonymX»); su Android, Chrome → menu ⋮ → «Installa app»; su iPhone/iPad, Safari → Condividi → «Aggiungi a Home». L'uso offline non è ancora disponibile in questa anteprima."
         ))],
     );
 
@@ -459,7 +459,7 @@ fn about_content(app: &App, lang: &str) -> Vec<El> {
             ("Frontend", El::new("dd").text("Rust + WebAssembly (wasm-bindgen), niente JavaScript di framework")),
             (
                 "Motore di messaggistica",
-                El::new("dd").text("Non ancora portato: resta nel frontend TypeScript 0.3.0"),
+                El::new("dd").text("Non ancora disponibile in questa anteprima: resta nel frontend TypeScript 0.3.0"),
             ),
             ("Server di segnalazione", El::new("dd").class("mono small").text(&app.server)),
             (
@@ -487,7 +487,7 @@ fn about_content(app: &App, lang: &str) -> Vec<El> {
     for w in WORKS_NOW {
         now_list = now_list.child(li(w));
     }
-    let works_now = card("Cosa funziona in questa tappa", "shieldCheck", vec![now_list]);
+    let works_now = card("Cosa include questa versione", "shieldCheck", vec![now_list]);
 
     let mut limits = El::new("ul").class("stack small").style("gap", "8px");
     for l in LIMITS_TEXT {

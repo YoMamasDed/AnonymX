@@ -1,6 +1,6 @@
-# Installare AnonymX
+# Mettere online AnonymX (self-hosting)
 
-Due strade: **provarla sul tuo PC** (cinque minuti, nessun dominio) oppure **metterla online** per usarla anche da Android e con altre persone.
+Due strade: **provarla sul tuo PC** (cinque minuti, nessun dominio) oppure **metterla online** con un tuo server, per usarla da più dispositivi e con altre persone. Per installare l'app pubblicata (<https://yomamasded.github.io/AnonymX/>) su Android, iPhone, Windows, Linux e macOS, vedi **«Installare l'app»** nel [README principale](../README.md#installare-lapp); i passaggi sono gli stessi anche per un indirizzo tuo (sezione 3).
 
 Il server di segnalazione non vede mai il contenuto dei messaggi, ma chi lo gestisce è comunque un anello della catena di privacy: leggi «Cosa questa guida NON protegge» prima di invitare altre persone.
 
@@ -133,7 +133,7 @@ sudo nano /etc/turnserver.conf          # realm, static-auth-secret (uguale a AN
 sudo systemctl enable --now coturn
 ```
 
-Il file è già impostato per: credenziali a tempo (le emette il server di segnalazione; nessuna password da custodire), **nessun log** (`log-file=/dev/null`, `no-stdout-log`; l'ho verificato: in esecuzione non crea file né scrive su `/var/log`), **divieto di raggiungere reti private e metadata del cloud** (senza, chiunque abbia credenziali potrebbe usare il relay per arrivare a servizi interni) e quote per allocazione.
+Il file è già impostato per: credenziali a tempo (le emette il server di segnalazione; nessuna password da custodire), **nessun log** (`log-file=/dev/null`, `no-stdout-log`: in esecuzione coturn non crea file né scrive su `/var/log`), **divieto di raggiungere reti private e metadata del cloud** (senza, chiunque abbia credenziali potrebbe usare il relay per arrivare a servizi interni) e quote per allocazione.
 
 Per **`turns:` (TURN su TLS, porta 5349)** servono certificato e chiave leggibili da coturn: decommenta `cert=` e `pkey=` nella configurazione. Se non vuoi gestire il certificato, togli l'indirizzo `turns:` da `ANONYMX_TURN_URIS` e la porta 5349 dal firewall: il TURN su UDP funziona lo stesso, ma dietro alcune reti aziendali o di hotel non passa.
 
@@ -153,11 +153,33 @@ sudo ls /var/log/caddy /var/log/turn_* 2>&1                                     
 ss -ltnp | grep 8443                                                                    # atteso: 127.0.0.1:8443
 ```
 
-Poi apri `https://IL-TUO-DOMINIO` da un telefono Android con Chrome: menu → **«Installa app»**. Su PC, Chrome o Edge: icona di installazione nella barra degli indirizzi.
+Poi apri `https://IL-TUO-DOMINIO` in un browser: se il sito risponde e la CSP è quella giusta, l'app è pronta per l'installazione (sezione 3).
 
 ### Aggiornare
 
 Rifai `npm run build` in `app/` e `rsync` verso `/srv/anonymx/app`. Gli utenti ricevono un avviso «C'è una versione nuova» e l'app si aggiorna al riavvio. Per il server: copia `dist/`, poi `sudo systemctl restart anonymx-signaling` (le sessioni in corso cadono e i client si ricollegano da soli; i messaggi non consegnati restano in coda sui loro dispositivi).
+
+---
+
+## 3. Installare l'app sui dispositivi
+
+AnonymX non passa da un app store: si apre l'indirizzo nel browser e si aggiunge come app. Con un server tuo, l'indirizzo è `https://IL-TUO-DOMINIO`; con il backend Cloudflare pubblico è <https://yomamasded.github.io/AnonymX/>. Dopo l'installazione l'app si apre in una finestra propria con la sua icona e l'interfaccia resta disponibile anche offline (per ricevere i messaggi serve la connessione).
+
+| Sistema | Browser | Come installarla |
+|---|---|---|
+| **Android** | Chrome (anche Edge e Samsung Internet) | Apri l'indirizzo → menu **⋮** → **Installa app** → **Installa**. In alcune versioni la voce è **Aggiungi alla schermata Home**. |
+| **iPhone / iPad** | Safari | Apri l'indirizzo → pulsante **Condividi** (il quadrato con la freccia) → **Aggiungi a Home** → **Aggiungi**. |
+| **Windows** | Chrome o Edge | Chrome: icona di installazione nella barra degli indirizzi (un monitor con una freccia) → **Installa**; oppure menu **⋮** → **Installa AnonymX**. Edge: menu **⋯** → **App** → **Installa questo sito come app**. |
+| **macOS** | Chrome, Edge o Safari | Chrome: icona di installazione nella barra degli indirizzi → **Installa**. Edge: **⋯** → **App** → **Installa questo sito come app**. Safari (macOS 14 Sonoma o successivo): **File** → **Aggiungi al Dock**. |
+| **Linux** | Chrome, Chromium o Edge | Chrome e Chromium: icona di installazione nella barra degli indirizzi → **Installa**. Edge: **⋯** → **App** → **Installa questo sito come app**. |
+
+Note:
+
+- **Firefox** apre l'app in una normale scheda del browser ma non la installa come applicazione: per avere l'icona usa Chrome, Edge o Safari.
+- Su **Android** e **iPhone/iPad** non ci sono notifiche push: l'app deve restare aperta per ricevere i messaggi.
+- Su **iPhone/iPad** l'app aggiunta alla schermata Home ha un archivio separato da Safari; su **Android** l'archivio è legato al browser usato per installarla. Togliendo l'icona o cancellando i dati del sito si perdono account e chat su quel dispositivo.
+- **Aggiornamenti**: all'apertura l'app avvisa con «C'è una versione nuova» e li applica al riavvio successivo.
+- **Permessi**: microfono e allegati vengono chiesti solo quando servono, non all'installazione.
 
 ---
 
@@ -166,7 +188,7 @@ Rifai `npm run build` in `app/` e `rsync` verso `/srv/anonymx/app`. Gli utenti r
 Il server è fatto per sapere il meno possibile, ma «il meno possibile» non è «niente». Quello che resta, in chiaro, a chi gestisce l'infrastruttura:
 
 - **Chi è connesso, quando e quanto traffico passa.** Il server di segnalazione vede gli identificativi (impronte di chiavi, non nomi) delle connessioni attive e la dimensione delle buste. Non riferisce però l'esito degli invii: quelli a un contatto non raggiungibile vengono scartati in silenzio, quindi chi conosce l'ID di una persona non può dedurne dall'invio se è online (il server stesso, però, lo vede).
-- **Gli indirizzi IP**, per forza di cose, passano da chi ospita la macchina (il fornitore di hosting, la rete). Il server li usa solo per i limiti di frequenza e non li scrive; ma il fornitore o la rete davanti alla macchina possono registrarli per conto loro, e noi non possiamo impedirlo.
+- **Gli indirizzi IP**, per forza di cose, passano da chi ospita la macchina (il fornitore di hosting, la rete). Il server li usa solo per i limiti di frequenza e non li scrive; ma il fornitore o la rete davanti alla macchina possono registrarli per conto loro, e il progetto non può impedirlo.
 - **Il relay TURN vede gli IP di entrambe le parti e quanto traffico passa** (non il contenuto: è cifrato da una parte all'altra). Chi lo gestisce è nella stessa posizione del fornitore di hosting.
 - **Il proxy (Caddy) vede in chiaro il traffico di segnalazione**, cioè buste che non sa aprire: metadati sì, contenuto no. Va gestito con la stessa cura del server.
 - **Il nome di dominio è pubblico** (registri DNS e *Certificate Transparency* dei certificati HTTPS). Non esiste un modo di avere un certificato valido senza che il dominio venga registrato.

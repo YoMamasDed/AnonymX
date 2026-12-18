@@ -50,7 +50,7 @@ fn sidebar_content(app: &App) -> El {
         .child(
             div("")
                 .child(El::new("b").text("Anteprima Rust/WASM."))
-                .text(" Onboarding, archivio locale cifrato e impostazioni sono in Rust. La messaggistica (rete Signal/WebRTC, gruppi, plugin, terminale chiuso) non è ancora portata."),
+                .text(" Accesso, archivio locale cifrato e impostazioni sono in Rust. La messaggistica (rete Signal/WebRTC, gruppi, plugin, terminale chiuso) non è ancora disponibile in questa versione."),
         );
 
     let empty = div("empty")
@@ -61,7 +61,7 @@ fn sidebar_content(app: &App) -> El {
                 .style("gap", "10px")
                 .style("align-items", "center")
                 .child(span("").text(
-                    "In questa tappa non ci sono contatti né gruppi: il motore di messaggistica è ancora nel frontend TypeScript.",
+                    "Questa anteprima non include ancora contatti né gruppi: il motore di messaggistica resta nel frontend TypeScript.",
                 )),
         );
 
@@ -88,7 +88,7 @@ fn content(app: &App) -> El {
             page_bar(&app.t("nav.requests"), "", false),
             vec![not_ported_card(
                 "Richieste di contatto",
-                "Le richieste di contatto arrivano con il porting del motore di messaggistica cifrato (rete Signal). In questa tappa Rust funzionano onboarding, archivio locale cifrato e impostazioni.",
+                "Le richieste di contatto richiedono il motore di messaggistica cifrato (rete Signal), non ancora disponibile in questa anteprima. Qui funzionano accesso, archivio locale cifrato e impostazioni.",
             )],
         ),
         Route::AddContact => page(
@@ -102,7 +102,7 @@ fn content(app: &App) -> El {
             page_bar(&app.t("nav.newGroup"), "", false),
             vec![not_ported_card(
                 "Nuovo gruppo",
-                "I gruppi cifrati end-to-end (canali, ruoli, sondaggi, reazioni, condivisione codice) sono ancora nel frontend TypeScript e saranno portati in una tappa successiva.",
+                "I gruppi cifrati end-to-end (canali, ruoli, sondaggi, reazioni, condivisione codice) non sono ancora disponibili in questa anteprima: restano nel frontend TypeScript.",
             )],
         ),
         Route::Settings(sec) => settings::screen(app, *sec),
@@ -125,7 +125,7 @@ pub fn not_ported_card(title: &str, text: &str) -> El {
                 "callout-warn",
                 "info",
                 div("")
-                    .child(El::new("b").text(format!("{title}: non ancora portato in Rust.")))
+                    .child(El::new("b").text(format!("{title}: non ancora disponibile in questa versione.")))
                     .child(p("").style("margin-top", "6px").text(text)),
             ),
         )

@@ -25,12 +25,11 @@ ANONYMX_TRUST_PROXY=true \
 NODE_ENV=production npm start
 ```
 
-Il server ascolta di default su `127.0.0.1:8443` **in chiaro**. In produzione va
-messo dietro un reverse proxy che termina il TLS (vedi `../deploy/Caddyfile`; la
-guida di installazione completa, con systemd e coturn, è `../deploy/README.md`).
-Per provare tutto sul proprio computer: `node ../tools/local.mjs`.
-Non c'è TLS in-process: documentarlo come se ci fosse sarebbe stato un errore
-della v0.1, corretto qui.
+Il server ascolta di default su `127.0.0.1:8443` **in chiaro** e non gestisce TLS
+in-process: in produzione va messo dietro un reverse proxy che termina il TLS
+(vedi `../deploy/Caddyfile`; la guida di installazione completa, con systemd e
+coturn, è `../deploy/README.md`). Per provare tutto sul proprio computer:
+`node ../tools/local.mjs`.
 
 ## Protocollo (JSON su WebSocket)
 
