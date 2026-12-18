@@ -1,14 +1,3 @@
-/**
- * Parser per blocchi codice/terminale e runner per la sandbox chiusa.
- *
- * La sandbox JavaScript gira in un `<iframe sandbox="allow-scripts">` (origin opaco `null`,
- * nessun accesso a DOM padre, localStorage, IndexedDB, chiavi, cookie o rete) con CSP HTTP
- * dedicata `connect-src 'none'`, nonce crittografico monouso e timeout rigido anti-freeze.
- *
- * La sandbox shell (`bash`/`sh`/`terminal`) è un interprete virtuale 100% in memoria
- * senza alcun accesso al sistema operativo reale.
- */
-
 export type MessageSegment =
   | { kind: 'text'; text: string }
   | { kind: 'code'; lang: string; code: string };
@@ -29,7 +18,6 @@ export interface SandboxResult {
 
 const FENCE_RE = /```([A-Za-z0-9_+-]{0,20})[ \t]*\n([\s\S]*?)```/g;
 
-/** Divide un messaggio in testo normale e blocchi di codice ```lang ... ```. */
 export function parseMessageSegments(text: string): MessageSegment[] {
   if (!text.includes('```')) return [{ kind: 'text', text }];
   const out: MessageSegment[] = [];
@@ -53,7 +41,6 @@ export function parseMessageSegments(text: string): MessageSegment[] {
 
 export function formatCodeFence(lang: string, code: string): string {
   const safeLang = lang.toLowerCase().replace(/[^a-z0-9_+-]/g, '').slice(0, 16) || 'text';
-  // Evita che il codice chiuda prematuramente il blocco.
   const safeCode = code.replace(/```/g, '`\u200b``').trimEnd();
   return `\`\`\`${safeLang}\n${safeCode}\n\`\`\``;
 }
@@ -78,10 +65,6 @@ function randomToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * Esegue codice JavaScript in un iframe sandboxato completamente chiuso
- * (`sandbox="allow-scripts"`, senza `allow-same-origin`, senza rete, timeout rigido).
- */
 export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<SandboxResult> {
   const started = performance.now();
   return new Promise((resolve) => {
@@ -92,7 +75,6 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<Sand
 
     const token = randomToken();
     const iframe = document.createElement('iframe');
-    // MAI allow-same-origin, MAI allow-top-navigation, MAI allow-popups, MAI allow-forms.
     iframe.setAttribute('sandbox', 'allow-scripts');
     iframe.setAttribute('referrerpolicy', 'no-referrer');
     iframe.style.display = 'none';
@@ -117,7 +99,6 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<Sand
 
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== iframe.contentWindow) return;
-      // L'iframe sandboxato senza allow-same-origin ha sempre origin opaco "null".
       if (ev.origin !== 'null') return;
       const data = ev.data as Record<string, unknown> | null;
       if (!data || typeof data !== 'object') return;
@@ -165,10 +146,6 @@ const VIRTUAL_FS: Record<string, string> = {
   'sandbox.info': 'isolation=strict\nnetwork=none\nhost_fs=blocked\n',
 };
 
-/**
- * Mini-shell virtuale 100% chiusa in memoria per snippet `bash`/`sh`/`terminal`.
- * Non tocca MAI il sistema operativo, la rete o i file del dispositivo.
- */
 export function runClosedShellSandbox(script: string): SandboxResult {
   const started = performance.now();
   const lines: SandboxLine[] = [];
@@ -179,7 +156,6 @@ export function runClosedShellSandbox(script: string): SandboxResult {
     if (!line || line.startsWith('#')) continue;
     lines.push({ level: 'info', text: `$ ${line}` });
 
-    // Blocca pipe/redirect/subshell pericolosi o non supportati nella mini-shell chiusa.
     if (/[`|;&<>]|\$\(/.test(line)) {
       lines.push({ level: 'warn', text: 'sandbox: shell operators (|, ;, &&, >, $()) are disabled in closed mode.' });
       continue;

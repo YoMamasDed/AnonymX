@@ -5,10 +5,6 @@ import { Button, Modal, Switch, copyText } from '../components';
 import { Icon } from '../icons';
 import { notify } from '../state';
 
-/**
- * Il token ospite è il solo modo di rientrare con la stessa identità: la prima volta
- * non si può chiudere senza averlo salvato.
- */
 export function GuestTokenModal({ token, first, onClose }: { token: string; first: boolean; onClose: () => void }) {
   const [saved, setSaved] = useState(!first);
   const groups = formatGuestToken(token).split('-');

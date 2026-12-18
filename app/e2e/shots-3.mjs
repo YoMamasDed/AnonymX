@@ -18,7 +18,6 @@ try {
   await shot(page, OUT, '20-settings-menu');
   await go(page, '#/settings/profile');
   await sleep(200);
-  // foto profilo: file grande, deve essere ridotta a <30KB
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Scegli' }).first().click()]);
   await chooser.setFiles(PHOTO);
   await page.waitForSelector('text=Immagine aggiornata', { timeout: 15000 });
@@ -44,7 +43,6 @@ try {
   await go(page, '#/settings/about');
   await sleep(200);
   await shot(page, OUT, '27-settings-about');
-  // tenda di privacy
   await go(page, '#/');
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
@@ -61,7 +59,6 @@ try {
   await sleep(200);
   console.log('curtain after visible:', await page.locator('.curtain').count());
 
-  // ospite
   const guest = await newClient(browser, stack.url, { name: 'guest' });
   all.push(guest);
   await guest.page.waitForSelector('.splash');

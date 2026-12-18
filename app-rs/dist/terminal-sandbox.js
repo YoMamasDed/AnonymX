@@ -1,15 +1,3 @@
-/**
- * AnonymX Closed Terminal Sandbox.
- *
- * Gira dentro <iframe sandbox="allow-scripts"> (origin opaco `null`, senza allow-same-origin)
- * e con CSP HTTP+meta `connect-src 'none'; img-src 'none'; frame-src 'none'; worker-src 'none'`.
- *
- * Prima di eseguire qualsiasi codice utente:
- *  - rimuove/blocca tutte le API di rete, storage, popup, worker e navigazione;
- *  - limita l'output (max 200 righe / 16 KB) per prevenire memory DoS;
- *  - accetta una sola esecuzione per iframe, autenticata da un nonce monouso;
- *  - il genitore applica un timeout rigido distruggendo l'iframe in caso di loop infinito.
- */
 (function () {
   'use strict';
 
@@ -18,7 +6,6 @@
   var MAX_CODE_CHARS = 16000;
   var executed = false;
 
-  // Blocca esplicitamente ogni API di uscita/rete/storage oltre alla CSP e all'origin opaco.
   var blockedApis = [
     'fetch',
     'XMLHttpRequest',
@@ -49,7 +36,6 @@
         configurable: false,
       });
     } catch (_) {
-      // Alcune proprietà non configurabili sono già bloccate dall'origin opaco.
     }
   }
 
@@ -117,8 +103,6 @@
     });
 
     try {
-      // Ombreggia esplicitamente window, self, globalThis, document, parent, top, frames, location
-      // così il codice utente non vede riferimenti al DOM o al frame padre.
       var runner = new Function(
         'console',
         'window',

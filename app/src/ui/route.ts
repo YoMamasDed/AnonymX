@@ -1,5 +1,3 @@
-/** Percorsi dell'app (hash) e loro conversione. Nessun accesso al browser: si può provare in isolamento. */
-
 export type SettingsSection = 'menu' | 'profile' | 'privacy' | 'security' | 'appearance' | 'language' | 'plugins' | 'about';
 export type Route =
   | { name: 'chats' }
@@ -13,7 +11,6 @@ export type Route =
   | { name: 'settings'; section: SettingsSection };
 
 const SECTIONS: readonly SettingsSection[] = ['menu', 'profile', 'privacy', 'security', 'appearance', 'language', 'plugins', 'about'];
-/** Un fingerprint di rete: SHA-256 in base64url, 43 caratteri. */
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 const GID_RE = /^[A-Za-z0-9_-]{8,48}$/;
 

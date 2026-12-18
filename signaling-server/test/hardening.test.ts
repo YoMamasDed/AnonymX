@@ -1,8 +1,3 @@
-/**
- * Difese contro l'abuso: tetto di connessioni, origine dietro proxy, allowlist
- * degli Origin, timeout di chi non si autentica.
- */
-
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -49,10 +44,8 @@ describe('origine di rete dietro un reverse proxy', () => {
     await a.connect(srv.port, { headers: { 'X-Forwarded-For': '203.0.113.1' } });
     await b.connect(srv.port, { headers: { 'X-Forwarded-For': '203.0.113.2' } });
     await a.waitFor('HELLO');
-    await b.waitFor('HELLO'); // origine diversa: ha il suo posto
+ await b.waitFor('HELLO');
 
-    // Un client può scrivere quello che vuole nei primi valori: conta solo
-    // l'ultimo, aggiunto dal proxy. Questo condivide l'origine di `a`.
     await c.connect(srv.port, { headers: { 'X-Forwarded-For': '198.51.100.9, 203.0.113.1' } });
     assert.equal(await c.waitForClose(), 1013);
 
@@ -69,7 +62,6 @@ describe('origine di rete dietro un reverse proxy', () => {
     await a.connect(srv.port, { headers: { 'X-Forwarded-For': '203.0.113.1' } });
     await b.connect(srv.port, { headers: { 'X-Forwarded-For': '203.0.113.2' } });
 
-    // Stessa origine reale (127.0.0.1): la seconda è oltre il tetto.
     assert.equal(await b.waitForClose(), 1013);
 
     await a.close();

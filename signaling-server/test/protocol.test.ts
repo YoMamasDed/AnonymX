@@ -1,9 +1,3 @@
-/**
- * I vettori di `normalizeAudience` sono gli STESSI dei test del client
- * (app/test/audience.test.ts): se le due implementazioni divergono,
- * l'autenticazione fallisce, e questi test lo fanno emergere prima.
- */
-
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -56,7 +50,6 @@ describe('blob di autenticazione', () => {
   });
 
   it('ha un vettore stabile (se cambia, il client va aggiornato)', () => {
-    // Stesso vettore nel test del client. Layout documentato in crypto.ts.
     const hex = buildAuthBlob(base).toString('hex');
     assert.equal(
       hex,

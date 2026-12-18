@@ -1,9 +1,3 @@
-/**
- * Internazionalizzazione di AnonymX: catalogo completo delle lingue del mondo
- * (ISO 639-1 + principali varianti regionali), supporto automatico LTR/RTL e
- * traduzioni integrate per le principali lingue mondiali con fallback in inglese.
- */
-
 export interface LanguageEntry {
   code: string;
   native: string;
@@ -18,7 +12,6 @@ export function isRtlLanguage(code: string): boolean {
   return RTL_BASES.has(base);
 }
 
-/** Lingue in evidenza in cima al selettore. */
 export const FEATURED_LANGUAGE_CODES = [
   'en',
   'it',
@@ -38,7 +31,6 @@ export const FEATURED_LANGUAGE_CODES = [
   'nl',
 ] as const;
 
-/** Tutte le lingue del mondo (ISO 639-1 completo + principali varianti regionali). */
 export const WORLD_LANGUAGES: readonly LanguageEntry[] = [
   { code: 'en', native: 'English', english: 'English' },
   { code: 'it', native: 'Italiano', english: 'Italian' },
@@ -234,8 +226,6 @@ export function findLanguage(code: string | null | undefined): LanguageEntry {
   const base = code.toLowerCase().split('-')[0]!;
   return WORLD_LANGUAGES.find((l) => l.code.toLowerCase() === base) ?? WORLD_LANGUAGES[0]!;
 }
-
-// ───────────────────────────── Traduzioni integrate ─────────────────────────────
 
 export type I18nKey =
   | 'lang.title'

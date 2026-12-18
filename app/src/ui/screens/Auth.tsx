@@ -24,7 +24,6 @@ import {
 
 type Tab = 'login' | 'create' | 'guest';
 
-/** Un indirizzo del server valido: ws:// o wss://. Con una pagina HTTPS il browser accetta solo wss:// (o localhost). */
 export function serverUrlProblem(url: string): string | null {
   let u: URL;
   try {

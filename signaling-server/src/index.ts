@@ -1,21 +1,3 @@
-/**
- * Punto di ingresso.
- *
- * Il processo parla WebSocket in chiaro su loopback e sta DIETRO un reverse
- * proxy che termina il TLS (vedi deploy/Caddyfile). Questo ha tre conseguenze
- * che l'operatore deve conoscere:
- *
- *  1. Il proxy vede tutto il traffico di signaling in chiaro (non il contenuto
- *     dei messaggi, che è cifrato E2EE): va gestito con la stessa cura del server.
- *  2. Il proxy non deve tenere access log con indirizzi IP: la policy zero-log
- *     dichiarata agli utenti vale per l'intera catena, non solo per questo processo.
- *  3. ANONYMX_TRUST_PROXY=true va attivato, altrimenti tutti i client sembrano
- *     provenire dal proxy e condividono gli stessi limiti di frequenza.
- *
- * L'autenticazione NON dipende dal TLS: è legata all'audience (ANONYMX_AUDIENCE),
- * perché un browser non permette di leggere il certificato del server.
- */
-
 import { loadConfig, ConfigError } from './config.js';
 import { createLogger, type LogLevel } from './logger.js';
 import { SignalingServer } from './server.js';
@@ -51,9 +33,6 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
-  // Un'eccezione non gestita in un server che tiene sessioni in RAM non va
-  // assorbita: meglio morire e ripartire pulito che proseguire in uno stato
-  // che non sappiamo descrivere.
   process.on('uncaughtException', (err) => {
     logger.error('eccezione non gestita, arresto', { message: err.message });
     process.exit(1);

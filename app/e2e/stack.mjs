@@ -1,8 +1,3 @@
-/**
- * Infrastruttura per i test end-to-end nel browser vero:
- * server di segnalazione REALE + gateway statico/WebSocket + Chromium (Playwright).
- */
-
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -54,7 +49,6 @@ export async function launch(extraArgs = []) {
   });
 }
 
-/** Un contesto con console/pageerror raccolti: gli errori di pagina fanno fallire la prova. */
 export async function newClient(browser, url, options = {}) {
   const context = await browser.newContext({
     viewport: options.viewport ?? { width: 1280, height: 800 },

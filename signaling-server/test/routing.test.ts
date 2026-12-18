@@ -46,8 +46,6 @@ describe('instradamento delle buste', () => {
     alice.send({ t: 'RELAY', to: bob.identity.fingerprint, payload: PAYLOAD });
     const delivered = await bob.waitFor('DELIVER');
 
-    // Il frame DELIVER contiene SOLO il payload opaco. L'identità del mittente
-    // viaggia dentro il payload, cifrata. Vedi ARCHITETTURA.md §3.3.
     assert.deepEqual(Object.keys(delivered).sort(), ['payload', 't']);
     assert.ok(!JSON.stringify(delivered).includes(alice.identity.fingerprint));
 
@@ -66,9 +64,7 @@ describe('instradamento delle buste', () => {
     alice.send({ t: 'RELAY', to: ghost.fingerprint, payload: PAYLOAD });
     await sleep(150);
 
-    // Nessun esito: chi manda non può distinguere un destinatario offline da uno online.
     assert.ok(alice.frames.every((f) => f.t !== 'RELAY_ERR'), 'nessun errore per un invio non consegnabile');
-    // La sessione resta viva e utilizzabile.
     alice.send({ t: 'PING' });
     await alice.waitFor('PONG');
 
@@ -108,10 +104,6 @@ describe('instradamento delle buste', () => {
   it('scarta un payload oltre il limite applicativo (64 KiB)', async () => {
     const [alice, bob] = await pair();
 
-    // 68 KiB grezzi → ~90 KiB in base64: sopra il limite di payload (64 KiB)
-    // ma sotto il limite di frame WebSocket (96 KiB). Il rifiuto deve quindi
-    // arrivare dal NOSTRO parser, non dal cap di trasporto di ws — e deve
-    // avvenire senza mai allocare il Buffer decodificato.
     const oversized = Buffer.alloc(68 * 1024, 0x41).toString('base64');
     assert.ok(oversized.length < 96 * 1024, 'il payload di test deve stare sotto il cap di frame');
 
@@ -126,8 +118,6 @@ describe('instradamento delle buste', () => {
   });
 
   it('chiude il socket per un frame oltre il limite di trasporto (96 KiB)', async () => {
-    // Difesa in profondità: prima ancora del parser applicativo, `ws` rifiuta
-    // il frame e chiude con 1009 (Message Too Big).
     const alice = new TestClient();
     await alice.connect(srv.port);
     await alice.authenticate();

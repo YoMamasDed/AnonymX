@@ -1,11 +1,3 @@
-/**
- * La barra di scrittura: testo, allegati (foto, video, file) e note vocali.
- *
- * I pulsanti seguono i livelli di relazione, ma sono solo un aiuto: a decidere è sempre chi
- * RICEVE (un allegato non consentito viene scartato dall'altro lato). Qui si evita di offrire
- * azioni destinate a fallire e si spiega perché.
- */
-
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { allowed, requiredLevel, type Capability } from '../../domain/permissions';
@@ -90,8 +82,6 @@ export function Composer({ contact, onSending }: { contact: Contact; onSending: 
     input.current?.focus();
   };
 
-  // ───────── allegati ─────────
-
   const sendFiles = async (files: File[], hint?: PickKind) => {
     if (files.length === 0 || busy) return;
     if (hint === 'once') files = files.filter((f) => classify(f) === 'image').slice(0, 1);
@@ -128,7 +118,6 @@ export function Composer({ contact, onSending }: { contact: Contact; onSending: 
   const sendFilesRef = useRef(sendFiles);
   sendFilesRef.current = sendFiles;
 
-  // Trascinare file sulla chat (PC).
   useEffect(() => {
     const chat = root.current?.closest('.chat');
     if (!chat || !rich) return;
@@ -150,7 +139,6 @@ export function Composer({ contact, onSending }: { contact: Contact; onSending: 
     };
   }, [rich, id]);
 
-  // Il menu si chiude con un tocco fuori o con Esc.
   useEffect(() => {
     if (!menu) return;
     const onDown = (e: Event) => {
@@ -167,11 +155,8 @@ export function Composer({ contact, onSending }: { contact: Contact; onSending: 
     };
   }, [menu]);
 
-  // ───────── note vocali ─────────
-
   useEffect(
     () => () => {
-      // Cambiando chat o chiudendo la sessione il microfono si rilascia sempre.
       recorder.current?.cancel();
       recorder.current = null;
     },
@@ -225,8 +210,6 @@ export function Composer({ contact, onSending }: { contact: Contact; onSending: 
       setBusy(null);
     }
   };
-
-  // ───────── disegno ─────────
 
   const showMic = rich && canMedia && draft.trim() === '' && VoiceRecorder.supported();
 

@@ -1,5 +1,3 @@
-/** Parti dell'interfaccia che non toccano il browser: tema, percorsi, formati. */
-
 import { describe, expect, it } from 'vitest';
 
 import { dayLabel, formatTime, groups, listTime, plural, relative, sameDay, shortFp } from '../src/ui/format';
@@ -42,7 +40,7 @@ describe('tema', () => {
       { ...ok, bg: '#FFF' },
       { ...ok, bg: 'url(javascript:alert(1))' },
       { ...ok, accent: '#GG0000' },
-      { ...ok, text: '#000000' }, // nero su nero: illeggibile
+ { ...ok, text: '#000000' },
       { ...ok, radius: -1 },
       { ...ok, radius: 29 },
       { ...ok, radius: Number.NaN },
@@ -90,7 +88,6 @@ describe('tema', () => {
         expect(contrastRatio(tokens[key]!, worst), `${p.name} ${key} su superficie`).toBeGreaterThanOrEqual(4.5);
       }
     }
-    // Anche con colori scelti male dall'utente (accento quasi uguale allo sfondo) il testo resta leggibile.
     expect(contrastRatio(accentText('#000000', '#050505', '#F2F2F2'), '#000000')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(mutedText('#FAF7F2', '#1B1B1B'), '#FAF7F2')).toBeGreaterThanOrEqual(4.5);
   });

@@ -1,23 +1,3 @@
-/**
- * Il motore dell'app: contatti, richieste "cieche", messaggi con conferma di
- * consegna, livelli di relazione, cancellazione reciproca delle chat.
- *
- * Tutto lo stato sta in un `Storage` (Vault cifrato per gli account standard,
- * memoria per gli ospiti). Il motore non conosce l'interfaccia: espone metodi e
- * un flusso di eventi.
- *
- * REGOLE CHE QUI CONTANO
- *  1. Le operazioni che modificano lo stato girano una alla volta (`ops`): niente
- *     aggiornamenti persi tra un gestore di messaggi e un'azione dell'utente.
- *  2. Ogni cifratura/decifratura Signal avviene in una transazione che conferma
- *     INSIEME lo stato del ratchet e le scritture dell'app. Le cache in memoria
- *     si aggiornano solo a conferma avvenuta.
- *  3. Il livello di relazione si applica in RICEZIONE: ciò che non è permesso
- *     viene scartato dal destinatario, qualunque cosa faccia il mittente.
- *  4. Nulla di ciò che arriva dalla rete è fidato: ogni campo è validato, ogni
- *     testo ripulito, ogni errore è silenzioso verso il mittente.
- */
-
 import { b64, b64u, fromB64, fromB64u, type Bytes } from '../core/bytes.js';
 import { isGuestNameFor } from '../core/guest.js';
 import { decodeUserId, encodeUserId, fingerprintOf, safetyNumber, type Identity } from '../core/identity.js';
@@ -80,19 +60,10 @@ import {
   type RtcMessage,
 } from './wire.js';
 
-// ───────────────────────────── Tipi pubblici ─────────────────────────────
-
 export interface Settings {
-  /** "Filtro anti-guest": se falso, il server non ci inoltra nulla dagli ospiti. */
   acceptsGuests: boolean;
-  /** Se falso, le richieste di contatto da sconosciuti vengono scartate in silenzio. */
   acceptRequests: boolean;
-  /** Scarica da sola foto e note vocali piccole degli Amici (altrimenti serve un tocco). */
   autoDownload: boolean;
-  /**
-   * Di default allegati e chiamate vanno direttamente da dispositivo a dispositivo (`all`, senza TURN).
-   * Se acceso, verso chi non è «Amico Fidato» passa dal relay TURN del server per nascondere il tuo IP.
-   */
   useTurnRelay: boolean;
 }
 
@@ -114,13 +85,9 @@ export type MessengerEvent =
   | { type: 'requests' }
   | { type: 'messages'; contactId: string }
   | { type: 'profile' }
-  /** Avanzamento o esito di un trasferimento di allegato (si legge con `mediaTransfer`). */
   | { type: 'transfer'; contactId: string; blobId: string }
-  /** Cambio di stato della chiamata (si legge con `callInfo`). */
   | { type: 'call' }
-  /** Elenco gruppi o metadati di un gruppo cambiati. */
   | { type: 'groups' }
-  /** Messaggi, reazioni o sondaggi di un gruppo cambiati. */
   | { type: 'group-messages'; groupId: string }
   | { type: 'notice'; level: 'info' | 'warn'; text: string };
 
@@ -130,36 +97,27 @@ export interface MessengerInit {
   storage: Storage;
   identity: Identity;
   kind: Kind;
-  /** Nome iniziale (solo alla prima apertura; per gli ospiti è il nome derivato). */
   displayName: string;
-  /** Scalare Curve25519 dell'identità Signal (ospiti: derivato dal token). */
   signalPrivateKey?: Uint8Array;
   serverUrl: string;
   now?: () => number;
   WebSocketImpl?: typeof WebSocket;
   signaling?: Partial<SignalingOptions>;
-  /** Cadenza del controllo della coda di invio. */
   tickMs?: number;
-  /** Finestra in cui si raggruppano gli ack. */
   ackDelayMs?: number;
-  /** WebRTC (RTCPeerConnection in produzione, una versione finta nei test). Senza, niente allegati né chiamate. */
   rtc?: RtcFactory;
-  /** Quanto squilla una chiamata prima di scadere, e quanto si aspetta il collegamento audio. */
   callRingMs?: number;
   callConnectMs?: number;
 }
 
-/** Un allegato da inviare. `blob` è il contenuto già pronto (le foto vanno ricompresse PRIMA, vedi ui/image.ts). */
 export interface MediaInput {
   type: MediaType;
   blob: Blob;
   mime: string;
-  /** Nome del file: conta solo per `file`; foto e note vocali partono sempre con un nome generico. */
   name?: string;
   w?: number;
   h?: number;
   durationMs?: number;
-  /** Solo per le foto: si apre una volta sola e poi il contenuto sparisce da entrambi i dispositivi. */
   once?: boolean;
 }
 
@@ -167,15 +125,9 @@ type Effects = {
   ops: VaultOp[];
   after: Array<() => void>;
   events: MessengerEvent[];
-  /**
-   * Vero: il mid va confermato al mittente (e ri-confermato se arriva di nuovo).
-   * Falso: messaggio di sola conferma, registrato "in silenzio" (un duplicato
-   * viene scartato senza altre risposte).
-   */
   ack: boolean;
 };
 
-/** Stato delle richieste di svuotamento della coda, raggruppate in un solo passaggio. */
 interface FlushRequest {
   queued: boolean;
   all: boolean;
@@ -198,13 +150,9 @@ function sniffImage(b: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | 
 
 const newFlushRequest = (): FlushRequest => ({ queued: false, all: false, only: new Set() });
 
-/** Un invio già partito da meno di questo tempo non viene ripetuto da un "svuota ora". */
 const RESEND_GUARD_MS = 3000;
-/** Quanti invii al massimo per passaggio (il server accetta raffiche da 40). */
 const FLUSH_BATCH = 25;
 const PRUNE_EVERY_MS = 60 * 60_000;
-
-// ───────────────────────────── Motore ─────────────────────────────
 
 export class Messenger {
   readonly identity: Identity;
@@ -230,9 +178,7 @@ export class Messenger {
   private tick: ReturnType<typeof setInterval> | null = null;
   private flushReq: FlushRequest = newFlushRequest();
   private lastPrune = 0;
-  /** Decifrature fallite consecutive per contatto: solo in memoria (un falso mittente non deve scrivere sul disco). */
   private readonly decryptFailures = new Map<string, number>();
-  /** Buste in arrivo accodate in `ops` e non ancora elaborate. */
   private deliverBacklog = 0;
   private inboxFullNotified = false;
   private readonly pendingAcks = new Map<string, Set<string>>();
@@ -241,7 +187,6 @@ export class Messenger {
   private readonly media: MediaService;
   private readonly calls: CallService;
   private readonly groups: GroupService;
-  /** Messaggi di segnalazione WebRTC inviati una sola volta: chi vuole sapere se il server non li ha potuti consegnare. */
   private readonly deliveryWatch = new Map<string, { onFailure: (code: string) => void; timer: ReturnType<typeof setTimeout> }>();
 
   private constructor(private readonly init: MessengerInit) {
@@ -312,8 +257,6 @@ export class Messenger {
     return m;
   }
 
-  // ───────────── caricamento ─────────────
-
   private async load(): Promise<void> {
     await this.signal.init(this.init.signalPrivateKey ? { identityPrivateKey: this.init.signalPrivateKey } : {});
     const s = this.storage;
@@ -338,11 +281,8 @@ export class Messenger {
     this.seenReqIds = seen?.ids ?? [];
     await this.pruneExpiredRequests();
     await this.groups.load();
-    // Allegati rimasti a metà perché l'app si è chiusa durante un trasferimento.
     await purgeIncomplete(this.storage, this.contacts.keys());
   }
-
-  // ───────────── ciclo di vita ─────────────
 
   start(): void {
     if (this.client || this.stopped) return;
@@ -360,9 +300,6 @@ export class Messenger {
       if (state === 'online') this.requestFlush(true);
     });
     client.on('deliver', (payload) => {
-      // La busta sigillata non è autenticata: chiunque conosca una chiave pubblica può mandarne a volontà. Senza un tetto
-      // la coda di elaborazione crescerebbe senza limite. Una busta vera scartata qui non viene confermata, quindi chi
-      // l'ha scritta la rimanda: perdere tempo non è mai perdere un messaggio.
       if (this.deliverBacklog >= LIMITS.maxDeliverBacklog) return;
       this.deliverBacklog++;
       void this.ops
@@ -391,7 +328,6 @@ export class Messenger {
     this.listeners.clear();
   }
 
-  /** Dal browser: la rete è tornata o la scheda è tornata in primo piano. */
   nudge(): void {
     this.client?.reconnectNow();
     this.requestFlush(true);
@@ -415,12 +351,9 @@ export class Messenger {
       try {
         l(e);
       } catch {
-        // Un ascoltatore difettoso non deve rompere il motore.
       }
     }
   }
-
-  // ───────────── lettura ─────────────
 
   get userId(): string {
     return encodeUserId(this.identity.publicKey);
@@ -458,27 +391,20 @@ export class Messenger {
     return [...this.blocked];
   }
 
-  /** Messaggi di una chat, dal più vecchio al più nuovo. `beforeSeq` per paginare all'indietro. */
   async getMessages(contactId: string, options: { beforeSeq?: number; limit?: number } = {}): Promise<StoredMessage[]> {
     const c = this.contacts.get(contactId);
     if (!c) return [];
     const limit = options.limit ?? 50;
     const end = Math.min(options.beforeSeq ?? c.nextSeq, c.nextSeq);
     const out: StoredMessage[] = [];
-    // Gli id sono HMAC opachi: si leggono per numero d'ordine, dalla fine verso l'inizio.
     for (let seq = end - 1; seq >= 0 && out.length < limit; seq--) {
       const m = await this.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
       if (m) out.push(m);
-      // Il numero d'ordine può avere buchi (messaggi cancellati): non ci si ferma, ma c'è un tetto.
       if (end - seq > limit * 20 + 200) break;
     }
     return out.reverse();
   }
 
-  /**
-   * Foto profilo/banner di un contatto: si vedono solo se ci si considera
-   * reciprocamente almeno Amici (e nessuno dei due è un ospite).
-   */
   async getContactImage(contactId: string, slot: ImageSlot): Promise<{ mime: string; data: Bytes } | undefined> {
     const c = this.contacts.get(contactId);
     if (!c) return undefined;
@@ -499,8 +425,6 @@ export class Messenger {
     return c ? safetyNumber(this.identity.publicKey, fromB64u(c.ed)) : null;
   }
 
-  // ───────────── impostazioni e profilo ─────────────
-
   async setSettings(patch: Partial<Settings>): Promise<void> {
     return this.ops.run(async () => {
       const next = { ...this.settings, ...patch };
@@ -513,7 +437,7 @@ export class Messenger {
   }
 
   async setProfile(patch: { name?: string; bio?: string }): Promise<void> {
-    if (this.kind === 'guest') return; // nome derivato dalla chiave, nessuna biografia
+ if (this.kind === 'guest') return;
     return this.ops.run(async () => {
       const next = { ...this.profile };
       if (patch.name !== undefined) next.name = cleanName(patch.name, this.profile.name);
@@ -564,13 +488,6 @@ export class Messenger {
     });
   }
 
-  // ───────────── richieste di contatto ─────────────
-
-  /**
-   * Invia una richiesta in "modalità cieca": contiene soltanto nome, un breve
-   * testo e il materiale per la sessione cifrata, tutto firmato. Foto profilo e
-   * banner NON viaggiano: arrivano (se i livelli lo consentono) solo dopo l'accettazione.
-   */
   async requestContact(userIdText: string, text: string, options: { resync?: boolean } = {}): Promise<void> {
     const decoded = decodeUserId(userIdText);
     if (!decoded) throw new UserError('ID utente non valido: controlla di averlo copiato per intero.');
@@ -643,7 +560,6 @@ export class Messenger {
     });
   }
 
-  /** Annulla una richiesta inviata e scarta le chiavi monouso che aveva generato. */
   async cancelRequest(reqId: string): Promise<void> {
     return this.ops.run(async () => {
       const out = this.outgoing.get(reqId);
@@ -664,7 +580,6 @@ export class Messenger {
     });
   }
 
-  /** Accetta una richiesta ricevuta: avvia la sessione cifrata e risponde. */
   async acceptRequest(fingerprint: string): Promise<void> {
     return this.ops.run(async () => {
       const req = this.incoming.get(fingerprint);
@@ -683,7 +598,6 @@ export class Messenger {
     });
   }
 
-  /** Ignora in un colpo tutte le richieste ricevute (senza bloccare nessuno): per ripulire la casella da un'inondazione. */
   async ignoreAllRequests(): Promise<number> {
     return this.ops.run(async () => {
       const ids = [...this.incoming.keys()];
@@ -734,8 +648,6 @@ export class Messenger {
     }
   }
 
-  // ───────────── messaggi ─────────────
-
   async sendText(contactId: string, text: string): Promise<void> {
     const clean = cleanText(text.trim(), LIMITS.messageChars);
     if (clean.length === 0) return;
@@ -766,7 +678,6 @@ export class Messenger {
     });
   }
 
-  /** Cancella un messaggio solo da questo dispositivo. Se non era ancora partito, non partirà più. */
   async deleteMessage(contactId: string, seq: number): Promise<void> {
     return this.ops.run(async () => {
       const msg = await this.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
@@ -783,12 +694,6 @@ export class Messenger {
     });
   }
 
-  // ───────────── allegati ─────────────
-
-  /**
-   * Invia un allegato: lo cifra a blocchi sul disco e ne annuncia l'esistenza nella chat.
-   * Il contenuto parte SOLO se e quando il destinatario lo richiede, direttamente da questo dispositivo.
-   */
   async sendMedia(contactId: string, input: MediaInput): Promise<void> {
     const c0 = this.activeContact(contactId);
     if (!this.init.rtc) throw new UserError('Questo dispositivo non supporta le connessioni dirette: non può inviare allegati.');
@@ -814,7 +719,7 @@ export class Messenger {
     const meta = await storeBlob(this.storage, contactId, { id: tid, type: input.type, now }, input.blob);
     try {
       await this.ops.run(async () => {
-        this.activeContact(contactId); // nel frattempo potrebbe essere stato bloccato o cancellato
+ this.activeContact(contactId);
         const name =
           input.type === 'file' ? cleanFileName(input.name ?? '', 'File') : input.type === 'image' ? 'Foto' : input.type === 'voice' ? 'Nota vocale' : 'Video';
         const dims = input.type === 'image' && input.w && input.h ? { w: Math.round(input.w), h: Math.round(input.h) } : {};
@@ -850,32 +755,23 @@ export class Messenger {
     this.requestFlush(true, contactId);
   }
 
-  /** Scarica un allegato annunciato (foto, nota vocale, video, file). Lancia UserError con il motivo se non riesce. */
   async fetchMedia(contactId: string, seq: number): Promise<void> {
     return this.media.fetch(contactId, seq);
   }
 
-  /** Interrompe lo scaricamento in corso di un allegato: resta «fallito» e si può riprovare. */
   cancelMedia(blobId: string): void {
     this.media.abortBlob(blobId);
   }
 
-  /** Il contenuto di un allegato già sul disco (nostro o ricevuto e verificato), pronto da mostrare o salvare. */
   async getMediaBlob(contactId: string, seq: number): Promise<{ blob: Blob; media: MediaRef } | undefined> {
     const m = await this.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
     if (!m?.media || m.media.state !== 'ready' || m.media.viewed) return undefined;
     const reader = await BlobReader.open(this.storage, contactId, m.media.blobId);
     if (!reader) return undefined;
-    // I file si salvano sempre come dati opachi: il browser non deve mai "aprirli" per conto suo.
     const blob = await reader.toBlob(m.media.type === 'file' ? 'application/octet-stream' : m.media.mime);
     return { blob, media: m.media };
   }
 
-  /**
-   * Chiude una foto a visualizzazione singola: ne cancella il contenuto dall'archivio locale e,
-   * se era ricevuta, avvisa il mittente perché elimini la sua copia. Un client modificato può
-   * comunque salvarla o fotografare lo schermo: è una cortesia, non una protezione DRM.
-   */
   async consumeOnceMedia(contactId: string, seq: number): Promise<void> {
     return this.ops.run(async () => {
       const msg = await this.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
@@ -887,25 +783,19 @@ export class Messenger {
       await this.storage.put(msgTable(contactId), pad10(seq), next);
       this.emit({ type: 'messages', contactId });
       if (msg.dir === 'in' && media.tid) {
-        // Come un messaggio normale: si ritrasmette finché l'altro non lo conferma, così la
-        // ricevuta arriva anche se in quel momento non è online.
         await this.queueApp(contactId, { k: 'viewed', tid: media.tid }, { type: 'msg' });
         this.requestFlush(true, contactId);
       }
     });
   }
 
-  /** Stato di un trasferimento in corso (in ingresso o in uscita), se c'è. */
   mediaTransfer(blobId: string): TransferInfo | undefined {
     return this.media.info(blobId);
   }
 
-  /** Perché è fallito l'ultimo tentativo di scaricare un allegato. */
   mediaError(blobId: string): string | undefined {
     return this.media.lastError(blobId);
   }
-
-  // ───────────── chiamate vocali ─────────────
 
   startCall(contactId: string): Promise<void> {
     return this.calls.start(contactId);
@@ -931,12 +821,9 @@ export class Messenger {
     return this.calls.info();
   }
 
-  /** Il flusso audio dell'altro, da collegare a un elemento <audio>. */
   callStream(): MediaStream | null {
     return this.calls.remoteStream();
   }
-
-  // ───────────── Gruppi & Spazi cifrati E2EE ─────────────
 
   listGroups(): Group[] {
     return this.groups.listGroups();
@@ -1033,14 +920,6 @@ export class Messenger {
     return this.ops.run(() => this.groups.leaveGroup(groupId));
   }
 
-  // ───────────── WebRTC: segnalazione e configurazione ICE ─────────────
-
-  /**
-   * Server ICE per parlare con un contatto a cui concediamo `level`.
-   * Di default allegati e chiamate vanno direttamente da dispositivo a dispositivo (`all`, nessun
-   * server relay TURN in mezzo). Se l'utente attiva «Nascondi IP con relay» in Impostazioni → Privacy,
-   * verso chi non è «Amico Fidato» si passa solo dal TURN (`relay`).
-   */
   private async iceConfig(level: Level): Promise<IceConfig> {
     const client = this.client;
     if (!client || client.state !== 'online') throw new UserError('Sei offline: riprova tra poco.');
@@ -1049,7 +928,6 @@ export class Messenger {
     }
     const policy = iceTransportPolicy(level);
     let turn = client.turn;
-    // Le credenziali durano un'ora: se stanno per scadere se ne chiedono di nuove (senza ricollegarsi).
     if (turn && client.turnExpiresInMs() < 15 * 60_000) turn = (await client.refreshTurn()) ?? turn;
     if (!turn) {
       if (policy === 'relay') {
@@ -1062,7 +940,6 @@ export class Messenger {
     return { policy, servers: [{ urls: turn.uris, username: turn.username, credential: turn.credential }] };
   }
 
-  /** Cifra e accoda UN messaggio di segnalazione; non viene ritentato e scade presto. */
   private async sendRtc(contactId: string, msg: RtcMessage, ttlMs: number, onFailure?: (code: string) => void): Promise<void> {
     const { mid } = await this.ops.run(async () => {
       const c = this.contacts.get(contactId);
@@ -1076,7 +953,6 @@ export class Messenger {
     this.requestFlush(true, contactId);
   }
 
-  /** Aggiunge una riga di sistema alla chat (es. «Chiamata vocale · 1:23»). */
   private async logSystem(contactId: string, text: string, options: { missed?: boolean } = {}): Promise<void> {
     return this.ops.run(async () => {
       const c0 = this.contacts.get(contactId);
@@ -1091,8 +967,6 @@ export class Messenger {
     });
   }
 
-  // ───────────── contatti ─────────────
-
   async setLevel(contactId: string, level: Level): Promise<void> {
     return this.ops.run(async () => {
       const c = this.activeContact(contactId);
@@ -1104,13 +978,11 @@ export class Messenger {
         update: (next) => {
           next.levelIGive = level;
         },
-        // Scendendo sotto "Amico" le sue immagini non servono più: via anche dal disco.
         ...(allowed('profileImages', level, c.kind, this.kind)
           ? {}
           : { extra: (_mid: string, next: Contact) => ({ ops: this.dropImages(next) }) }),
       });
       this.emit({ type: 'contacts' });
-      // Abbassare il livello ferma subito ciò che non è più permesso (scaricamenti, chiamata in corso).
       if (!allowed('media', level, c.kind, this.kind)) this.media.abortContact(c.id);
       if (!allowed('voiceCall', level, c.kind, this.kind)) this.calls.abortContact(c.id);
       await this.sendProfileImagesIfEligible(contactId);
@@ -1118,13 +990,11 @@ export class Messenger {
     });
   }
 
-  /** Il numero di sicurezza è stato confrontato di persona: sblocca l'Amico Fidato. */
   async setVerified(contactId: string, verified: boolean): Promise<void> {
     return this.ops.run(async () => {
       const c = this.contacts.get(contactId);
       if (!c) return;
       const next: Contact = { ...c, verified };
-      // Se si toglie la verifica, il livello "fidato" decade.
       if (!verified && next.levelIGive === 'trusted') next.levelIGive = 'friend';
       await this.storage.put('contacts', c.id, next);
       this.contacts.set(c.id, next);
@@ -1173,7 +1043,6 @@ export class Messenger {
     });
   }
 
-  /** Toglie dal blocco un utente che non era (più) in rubrica. */
   async unblockFingerprint(fingerprint: string): Promise<void> {
     return this.ops.run(async () => {
       if (!this.blocked.delete(fingerprint)) return;
@@ -1182,7 +1051,6 @@ export class Messenger {
     });
   }
 
-  /** Rimuove il contatto e TUTTO ciò che lo riguarda: chat, immagini, sessione cifrata. */
   async deleteContact(contactId: string): Promise<void> {
     return this.ops.run(async () => {
       const c = this.contacts.get(contactId);
@@ -1208,20 +1076,16 @@ export class Messenger {
     });
   }
 
-  /** Reimposta la sessione cifrata con un contatto esistente (dopo errori di decifratura ripetuti). */
   async resyncContact(contactId: string): Promise<void> {
     const c = this.contacts.get(contactId);
     if (!c) throw new UserError('Contatto non trovato.');
     await this.requestContact(encodeUserId(fromB64u(c.ed)), '', { resync: true });
   }
 
-  // ───────────── cancellazione reciproca della chat ─────────────
-
   async requestWipe(contactId: string): Promise<void> {
     return this.ops.run(async () => {
       const c = this.activeContact(contactId);
       if (c.pendingWipe?.initiator === 'them') throw new UserError("L'altro utente ha già chiesto di cancellare la chat: confermalo o rifiutalo.");
-      // Una richiesta nostra rimasta senza risposta si può ripetere dopo un minuto (l'altro potrebbe averla persa).
       if (c.pendingWipe && this.now() - c.pendingWipe.at < 60_000) throw new UserError('Una richiesta di cancellazione è già in corso.');
       const wid = newId16().text.slice(0, 16);
       await this.queueApp(c.id, { k: 'wipe', op: 'req', wid }, {
@@ -1258,7 +1122,6 @@ export class Messenger {
     });
   }
 
-  /** Cancella la chat in locale: messaggi, allegati e messaggi ancora in coda; poi ruota le chiavi. */
   private async wipeLocal(contactId: string, note: string): Promise<void> {
     const c = this.contacts.get(contactId);
     if (!c) return;
@@ -1268,7 +1131,6 @@ export class Messenger {
     const ops: VaultOp[] = [];
     const dropped: string[] = [];
     for (const item of this.outbox.values()) {
-      // I messaggi di chat in coda sono contenuto della chat; i messaggi di controllo restano.
       if (item.to === contactId && item.type === 'msg' && typeof item.ref === 'number') {
         ops.push({ table: 'outbox', id: item.mid, delete: true });
         dropped.push(item.mid);
@@ -1281,8 +1143,6 @@ export class Messenger {
     for (const mid of dropped) this.outbox.delete(mid);
     this.contacts.set(next.id, next);
   }
-
-  // ───────────── profilo verso i contatti ─────────────
 
   private async broadcastProfile(options: { image?: ImageSlot; clear?: ImageSlot[] } = {}): Promise<void> {
     for (const c of [...this.contacts.values()]) {
@@ -1298,13 +1158,11 @@ export class Messenger {
         await this.queueApp(c.id, prof, { type: 'msg' });
         if (options.image) await this.sendProfileImagesIfEligible(c.id, options.image);
       } catch {
-        // Un contatto con la sessione guasta non deve bloccare gli altri.
       }
     }
     this.requestFlush(true);
   }
 
-  /** Le foto profilo si scambiano solo tra chi si considera reciprocamente almeno Amico. */
   private async sendProfileImagesIfEligible(contactId: string, only?: ImageSlot): Promise<void> {
     const c = this.contacts.get(contactId);
     if (!c || c.state !== 'active') return;
@@ -1321,9 +1179,6 @@ export class Messenger {
     }
   }
 
-  // ───────────── composizione e coda di invio ─────────────
-
-  /** Toglie le immagini salvate di un contatto e azzera gli indicatori sul clone `c`. */
   private dropImages(c: Contact): VaultOp[] {
     c.hasPfp = false;
     c.hasBanner = false;
@@ -1356,17 +1211,11 @@ export class Messenger {
     return { mid: mid.text, payload: await seal(fromB64u(c.ed), inner) };
   }
 
-  /**
-   * Cifra un messaggio applicativo, lo mette nella coda di invio e conferma tutto
-   * in un'unica transazione. `extra` aggiunge scritture (es. la riga del messaggio)
-   * e può riportare `ref`, il numero d'ordine, per collegare l'ack alla riga.
-   */
   private async queueApp(
     contactId: string,
     app: AppMessage,
     options: {
       type: 'msg' | 'ctrl';
-      /** Dopo quanto un invio che non è ancora partito si butta (default: una settimana). */
       ttlMs?: number;
       update?: (c: Contact) => void;
       extra?: (mid: string, c: Contact) => { ops: VaultOp[]; ref?: number };
@@ -1401,12 +1250,6 @@ export class Messenger {
     return { mid };
   }
 
-  /**
-   * Chiede uno svuotamento della coda di invio. `force` ignora le attese di
-   * ritrasmissione (per tutti i contatti, o solo per `only`); senza `force` si
-   * inviano soltanto i messaggi la cui attesa è scaduta. Più richieste vicine
-   * si fondono in un solo passaggio.
-   */
   private requestFlush(force: boolean, only?: string): void {
     if (this.stopped) return;
     if (!this.client || this.client.state !== 'online' || this.outbox.size === 0) return;
@@ -1445,7 +1288,7 @@ export class Messenger {
 
     const due = [...this.outbox.values()]
       .filter((i) => {
-        if (i.expiresAt <= now) return true; // da eliminare (sotto)
+ if (i.expiresAt <= now) return true;
         if (i.nextAt <= now) return true;
         const forced = req.all || req.only.has(i.to);
         return forced && (i.lastSentAt === undefined || now - i.lastSentAt >= RESEND_GUARD_MS);
@@ -1457,7 +1300,7 @@ export class Messenger {
 
     for (const item of due) {
       if (item.expiresAt <= now) {
-        if (item.type === 'req') continue; // le richieste scadute le toglie `pruneExpiredRequests`, che libera anche le chiavi
+ if (item.type === 'req') continue;
         this.outbox.delete(item.mid);
         ops.push({ table: 'outbox', id: item.mid, delete: true });
         if (typeof item.ref === 'number') await this.setMessageStatus(item.to, item.ref, 'failed', ops);
@@ -1481,19 +1324,14 @@ export class Messenger {
       item.nextAt = now + this.ackTimeout(item);
       ops.push({ table: 'outbox', id: item.mid, value: item });
       if (typeof item.ref === 'number') {
-        // Il server non comunica l'esito della consegna (non è un oracolo di presenza):
-        // il primo invio risulta «inviato», le ritrasmissioni senza ack tornano «in coda»
-        // finché non arriva l'ack cifrato del destinatario.
         await this.setMessageStatus(item.to, item.ref, item.attempts > 1 ? 'queued' : 'sent', ops);
         touched.add(item.to);
       }
     }
     if (ops.length > 0) await this.storage.batch(ops);
     for (const id of touched) this.emit({ type: 'messages', contactId: id });
-    // Se è rimasto altro da inviare (tetto per passaggio), si continua al prossimo giro.
   }
 
-  /** Aggiunge a `ops` l'aggiornamento di stato di un messaggio in uscita (solo avanzamenti sensati). */
   private async setMessageStatus(contactId: string, seq: number, status: MessageStatus, ops: VaultOp[]): Promise<void> {
     const m = await this.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
     if (!m || m.dir !== 'out') return;
@@ -1516,7 +1354,6 @@ export class Messenger {
       try {
         watch.onFailure(code);
       } catch {
-        // chi ascolta non deve far cadere la gestione degli errori
       }
     }
     void this.ops
@@ -1525,7 +1362,6 @@ export class Messenger {
         if (!item) return;
         const now = this.now();
         if (code === 'TOO_LARGE') {
-          // Non passerà mai: inutile riprovare.
           const ops: VaultOp[] = [{ table: 'outbox', id: mid, delete: true }];
           if (typeof item.ref === 'number') await this.setMessageStatus(item.to, item.ref, 'failed', ops);
           await this.storage.batch(ops);
@@ -1536,8 +1372,6 @@ export class Messenger {
         if (code === 'RATE_LIMITED') {
           item.nextAt = now + 2000;
         } else {
-          // UNREACHABLE: solo da un server di versione precedente. Quelli attuali non comunicano
-          // l'esito della consegna; in quel caso si riprova allo scadere dell'ack (vedi `ackTimeout`).
           const base = 5000 * 2 ** Math.max(0, item.attempts - 1);
           item.nextAt = now + Math.min(item.type === 'req' ? 5 * 60_000 : 60_000, base);
         }
@@ -1576,14 +1410,11 @@ export class Messenger {
         try {
           await this.queueApp(contactId, { k: 'ack', mids: mids.slice(i, i + 100) }, { type: 'ctrl' });
         } catch {
-          // Sessione assente o corrotta: l'altro lato reinvierà e si riproverà.
         }
       }
     }
     this.requestFlush(true);
   }
-
-  // ───────────── ricezione ─────────────
 
   private async handleDeliver(payload: Bytes): Promise<void> {
     if (this.stopped) return;
@@ -1633,14 +1464,12 @@ export class Messenger {
     if (!this.settings.acceptRequests) return;
     if (now - f.ts > LIMITS.requestMaxAgeMs) return;
 
-    // Un ospite non sceglie il nome: deve essere quello derivato dal suo fingerprint.
     if (f.kind === 'guest') {
       if (!isGuestNameFor(f.name, senderFp)) return;
       if (!this.settings.acceptsGuests) return;
     }
     const name = f.kind === 'guest' ? f.name : cleanName(f.name, `Utente ${shortId(senderFp)}`);
     if (this.incoming.size >= LIMITS.maxPendingIn && !this.incoming.has(senderFp)) {
-      // Casella piena: le nuove si scartano. Lo si dice una volta sola, altrimenti chi inonda crea anche rumore.
       if (!this.inboxFullNotified) {
         this.inboxFullNotified = true;
         this.emit({
@@ -1664,8 +1493,6 @@ export class Messenger {
       bundle: bundleToJson(f.bundle),
     };
 
-    // Richieste incrociate: se ci stavamo scrivendo a vicenda, decide il fingerprint minore
-    // (accetta lui), così non nascono due sessioni parallele.
     const mine = [...this.outgoing.values()].find((o) => o.to === senderFp && !o.resync);
     if (mine) {
       if (this.identity.fingerprint < senderFp) {
@@ -1688,14 +1515,11 @@ export class Messenger {
     this.emit({ type: 'requests' });
   }
 
-  /** Richiesta firmata da un contatto che già conosciamo: ripristino della sessione cifrata. */
   private async handleResync(existing: Contact, f: RequestFields, senderEd: Bytes): Promise<void> {
-    // Solo se l'altro lo chiede esplicitamente, o se è un ospite (che per costruzione perde lo stato).
     if (!f.resync && existing.kind !== 'guest') return;
     const now = this.now();
     if (Math.abs(now - f.ts) > LIMITS.resyncMaxSkewMs) return;
     if (f.ts <= existing.lastResyncTs) return;
-    // L'identità Signal non può cambiare restando la stessa identità di rete.
     if (b64(f.bundle.ik) !== existing.signalIk) {
       this.emit({ type: 'notice', level: 'warn', text: `${existing.alias || existing.name}: la chiave di sicurezza è cambiata. La richiesta è stata ignorata.` });
       return;
@@ -1716,7 +1540,6 @@ export class Messenger {
     this.requestFlush(true);
   }
 
-  /** Avvia la sessione con il bundle ricevuto e invia l'accettazione firmata col primo messaggio. */
   private async acceptInternal(req: IncomingRequest, existing: Contact | undefined): Promise<void> {
     const bundle = bundleFromJson(req.bundle);
     if (!bundle) throw new UserError('Richiesta danneggiata.');
@@ -1794,7 +1617,6 @@ export class Messenger {
     this.outbox.set(result.mid, result);
     this.contacts.set(base.id, base);
     this.incoming.delete(req.id);
-    // Se ci stavamo scrivendo a vicenda, la nostra richiesta non serve più.
     for (const out of [...this.outgoing.values()]) {
       if (out.to === base.id && !out.resync) await this.dropOutgoing(out);
     }
@@ -1818,21 +1640,19 @@ export class Messenger {
     this.outbox.delete(out.reqId);
   }
 
-  /** Risposta a una nostra richiesta: verifica la firma, registra l'identità Signal, decifra il primo messaggio. */
   private async handleAccept(inner: Inner, senderFp: string): Promise<void> {
     const parsed = parseAcceptBody(inner.sender, this.identity.publicKey, inner.body);
     if (!parsed.ok) return;
     const acc = parsed.value;
     const req = this.outgoing.get(acc.reqId);
     if (!req) {
-      // Già elaborata (il nostro ack si è perso e l'altro la rimanda): basta rimandare l'ack.
       if (this.contacts.get(senderFp)?.state === 'active') {
         await this.loadSeen(senderFp);
         if (this.seenKind(senderFp, acc.mid) === 'ack') this.queueAck(senderFp, acc.mid);
       }
       return;
     }
-    if (req.to !== senderFp || req.toEd !== b64u(inner.sender)) return; // risponde chi non doveva
+ if (req.to !== senderFp || req.toEd !== b64u(inner.sender)) return;
 
     const existing = this.contacts.get(senderFp);
     const now = this.now();
@@ -1895,7 +1715,7 @@ export class Messenger {
         return { result: c, ops };
       });
     } catch {
-      return; // firma valida ma contenuto inutilizzabile: ignorato, la richiesta resta in attesa
+ return;
     }
     this.contacts.set(senderFp, next);
     this.incoming.delete(senderFp);
@@ -1906,18 +1726,14 @@ export class Messenger {
     this.emit({ type: 'requests' });
     this.emit({ type: 'messages', contactId: senderFp });
 
-    // Conferma il saluto e comunica il livello che concediamo all'altro.
     this.queueAck(senderFp, acc.mid);
     try {
       await this.queueApp(senderFp, { k: 'lvl', level: next.levelIGive }, { type: 'msg' });
     } catch {
-      // verrà riprovato alla prossima occasione
     }
     this.requestFlush(true, senderFp);
   }
 
-  // Registro dei mid già elaborati, per riconoscere i duplicati. Una voce che inizia con "~"
-  // è un messaggio di sola conferma: se si ripresenta lo scartiamo senza rispondere.
   private readonly seenCache = new Map<string, string[]>();
 
   private seenList(contactId: string): string[] {
@@ -1954,7 +1770,7 @@ export class Messenger {
     await this.loadSeen(senderFp);
     const seen = this.seenKind(senderFp, sig.mid);
     if (seen) {
-      if (seen === 'ack') this.queueAck(senderFp, sig.mid); // l'ack si era perso: lo rimandiamo
+ if (seen === 'ack') this.queueAck(senderFp, sig.mid);
       return;
     }
 
@@ -1964,7 +1780,6 @@ export class Messenger {
       effects = await this.signal.transaction(async (tx) => {
         const plain = await tx.decrypt(senderFp, sig.signalType, sig.ciphertext);
         const app = parseAppMessage(plain);
-        // Autentico ma sconosciuto o malformato: consumato e confermato, così l'altro non lo rimanda.
         const fx: Effects = app ? await this.applyApp(next, app, sig.mid) : { ops: [], after: [], events: [], ack: true };
         return {
           result: fx,
@@ -1972,9 +1787,6 @@ export class Messenger {
         };
       });
     } catch {
-      // Non decifrabile o non autentico: nessuna risposta (un oracolo aiuta solo chi attacca).
-      // Il mittente di una busta sigillata non è autenticato, quindi un estraneo può provocare
-      // questi errori: il conteggio resta in memoria e serve solo a suggerire il ripristino.
       const n = (this.decryptFailures.get(senderFp) ?? 0) + 1;
       this.decryptFailures.set(senderFp, n);
       if (n === 8) {
@@ -1993,11 +1805,9 @@ export class Messenger {
     if (effects.ack) this.queueAck(senderFp, sig.mid);
     for (const e of effects.events) this.emit(e);
     this.emit({ type: 'contacts' });
-    // Se ci scrive, è online: è il momento giusto per consegnargli ciò che avevamo in coda.
     this.requestFlush(true, senderFp);
   }
 
-  /** Applica un messaggio autentico allo stato (clone `c`). Ritorna scritture ed effetti da eseguire dopo la conferma. */
   private async applyApp(c: Contact, app: AppMessage, mid: string): Promise<Effects> {
     const fx: Effects = { ops: [], after: [], events: [], ack: true };
     const now = this.now();
@@ -2025,14 +1835,12 @@ export class Messenger {
       }
       case 'lvl': {
         c.levelTheyGive = app.level;
-        // Se ci tolgono un permesso, ciò che stavamo facendo con loro si ferma.
         const cid = c.id;
         const peerKind = c.kind;
         fx.after.push(() => {
           if (!allowed('media', app.level, peerKind, this.kind)) this.media.abortContact(cid);
           if (!allowed('voiceCall', app.level, peerKind, this.kind)) this.calls.abortContact(cid);
         });
-        // Se ci tolgono la fiducia, le loro immagini escono dal nostro archivio.
         if ((c.hasPfp || c.hasBanner) && !allowed('profileImages', app.level, c.kind, this.kind)) {
           fx.ops.push(...this.dropImages(c));
         }
@@ -2043,7 +1851,6 @@ export class Messenger {
         if (app.rev <= c.profRev) break;
         c.profRev = app.rev;
         if (c.kind === 'standard') {
-          // Il nome di un ospite è derivato dalla sua chiave: non si cambia, e non ha biografia.
           c.name = cleanName(app.name, c.name);
           c.bio = cleanText(app.bio, LIMITS.bioChars);
         }
@@ -2055,7 +1862,6 @@ export class Messenger {
         break;
       }
       case 'img': {
-        // Applicazione del livello: se non c'è fiducia reciproca, l'immagine non entra.
         if (!allowed('profileImages', c.levelIGive, c.kind, this.kind)) break;
         if (app.rev < c.profRev) break;
         let data: Bytes;
@@ -2067,18 +1873,16 @@ export class Messenger {
         if (data.length === 0 || data.length > LIMITS.imageBytes) break;
         const real = sniffImage(data);
         if (!real || real !== app.mime) break;
-        // L'immagine entra nello stesso batch del messaggio: o c'è tutto o non c'è niente.
         fx.ops.push({ table: 'img', id: `${c.id}:${app.slot}`, value: { mime: real, data } });
         if (app.slot === 'pfp') c.hasPfp = true;
         else c.hasBanner = true;
         break;
       }
       case 'hi': {
-        fx.ack = true; // un saluto fuori posto: consumato, nessun effetto
+ fx.ack = true;
         break;
       }
       case 'media': {
-        // Applicazione del livello: ciò che non è permesso viene scartato (e confermato, per non farlo rinviare).
         if (!allowed(capabilityOf(app.t), c.levelIGive, c.kind, this.kind)) break;
         const check = checkOffer(app);
         if (!check.ok) break;
@@ -2099,13 +1903,10 @@ export class Messenger {
         fx.ops.push(op);
         fx.events.push({ type: 'messages', contactId: c.id });
         const cid = c.id;
-        // Una foto «una sola volta» non si scarica da sola: parte solo quando l'utente decide di aprirla.
         if (!media.once) fx.after.push(() => this.media.maybeAutoFetch(cid, msg.seq));
         break;
       }
       case 'viewed': {
-        // Il destinatario ha aperto la nostra foto «una sola volta»: la copia locale sparisce.
-        // In uscita l'id dell'offerta coincide con `blobId`; in ingresso sta in `tid`.
         const recent = await this.getMessages(c.id, { limit: 500 });
         for (const m of recent) {
           if (m.dir !== 'out' || !m.media?.once || m.media.viewed || (m.media.tid ?? m.media.blobId) !== app.tid) continue;
@@ -2128,7 +1929,6 @@ export class Messenger {
         break;
       }
       case 'rtc': {
-        // Segnale effimero: nessuna conferma, nessuna traccia nella chat. I servizi decidono (livello, occupato…).
         fx.ack = false;
         const cid = c.id;
         fx.after.push(() => {
@@ -2140,7 +1940,6 @@ export class Messenger {
       case 'wipe': {
         if (app.op === 'req') {
           if (c.pendingWipe?.initiator === 'me') {
-            // Ci siamo chiesti a vicenda: è un consenso reciproco.
             c.pendingWipe = { wid: app.wid, initiator: 'them', at: now };
             fx.after.push(() => void this.ops.run(() => this.respondWipeInternal(c.id)).catch(() => undefined));
           } else {
@@ -2184,14 +1983,10 @@ export class Messenger {
     this.emit({ type: 'contacts' });
   }
 
-  // ───────────── test e diagnostica ─────────────
-
-  /** Solo per i test: quanti messaggi attendono ancora conferma. */
   get pendingOutbox(): number {
     return [...this.outbox.values()].filter((i) => i.type !== 'req').length;
   }
 
-  /** Solo per i test: la busta già sigillata di un invio in coda (per simulare un duplicato dalla rete). */
   peekOutboxPayload(mid: string): Bytes | undefined {
     const item = this.outbox.get(mid);
     return item ? fromB64(item.payload) : undefined;

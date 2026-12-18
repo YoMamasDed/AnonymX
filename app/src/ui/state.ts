@@ -1,12 +1,3 @@
-/**
- * Stato condiviso dell'interfaccia: sessione, istantanee del motore, route,
- * preferenze del dispositivo e avvisi.
- *
- * Le preferenze (tema, server, tenda di privacy) stanno in localStorage: sono
- * impostazioni del dispositivo, non segreti. Tutto ciò che riguarda persone e
- * conversazioni sta SOLO nell'archivio cifrato dell'account.
- */
-
 import { batch, signal } from '@preact/signals';
 
 import { AccountService, Session, VaultAuthError, VaultBusyError } from '../app/session';
@@ -24,8 +15,6 @@ import { applyDocumentLanguage, translate, type I18nKey } from './i18n';
 import { parseHash, toHash, type Route } from './route';
 import { applyTheme, loadTheme, saveTheme, type Theme } from './theme';
 
-// ───────────────────────────── Preferenze del dispositivo ─────────────────────────────
-
 const store = {
   get(key: string): string | null {
     try {
@@ -38,30 +27,16 @@ const store = {
     try {
       localStorage.setItem(key, value);
     } catch {
-      // niente: la preferenza vale per questa sessione
     }
   },
   remove(key: string): void {
     try {
       localStorage.removeItem(key);
     } catch {
-      // niente
     }
   },
 };
 
-/**
- * Server di segnalazione predefinito.
- *
- *  - Se in fase di build è stata impostata `VITE_ANONYMX_SERVER` (es. la pagina
- *    pubblicata su GitHub Pages, dove il server di segnalazione vive su
- *    Cloudflare e non sulla stessa origine), vale quella.
- *  - Altrimenti si usa la stessa origine della pagina: `wss://<host>/ws`
- *    (oppure `ws://` in sviluppo locale).
- *
- * L'utente può comunque cambiarlo dal riquadro «Server di segnalazione» nella
- * schermata di accesso: la scelta finisce in localStorage (`ax.server`).
- */
 export function defaultServerUrl(): string {
   const configured = import.meta.env.VITE_ANONYMX_SERVER;
   if (typeof configured === 'string' && configured.trim() !== '') return configured.trim();
@@ -109,12 +84,6 @@ export function setTheme(next: Theme): void {
   applyTheme(next);
 }
 
-/**
- * Tenda di privacy: copre l'interfaccia quando l'app esce dal primo piano, così
- * l'anteprima nelle app recenti e le catture dello schermo non mostrano le chat.
- *  - 'off': mai;  'hidden': quando la scheda/app va in secondo piano;
- *  - 'blur': anche quando la finestra perde il focus (più severo, utile sul PC).
- */
 export type CurtainMode = 'off' | 'hidden' | 'blur';
 const storedCurtain = store.get('ax.curtain');
 export const curtainMode = signal<CurtainMode>(storedCurtain === 'off' || storedCurtain === 'blur' ? storedCurtain : 'hidden');
@@ -123,7 +92,6 @@ export function setCurtainMode(mode: CurtainMode): void {
   store.set('ax.curtain', mode);
   if (mode === 'off') curtainVisible.value = false;
 }
-/** La tenda nera sopra l'interfaccia. */
 export const curtainVisible = signal(false);
 
 const storedLock = Number(store.get('ax.autolock') ?? '5');
@@ -140,15 +108,12 @@ export function setServerUrl(url: string): void {
   else store.set('ax.server', url);
 }
 
-/** Ricordare il nome utente è una scelta esplicita: rivela a chi ha il dispositivo che l'account esiste. */
 export const rememberedUsername = signal(store.get('ax.user') ?? '');
 export function rememberUsername(name: string | null): void {
   rememberedUsername.value = name ?? '';
   if (name) store.set('ax.user', name);
   else store.remove('ax.user');
 }
-
-// ───────────────────────────── Route ─────────────────────────────
 
 export { parseHash, toHash } from './route';
 export type { Route, SettingsSection } from './route';
@@ -170,8 +135,6 @@ export function navigate(r: Route, replace = false): void {
   route.value = r;
 }
 
-// ───────────────────────────── Avvisi ─────────────────────────────
-
 export type ToastKind = 'info' | 'ok' | 'warn' | 'error';
 export interface Toast {
   id: number;
@@ -191,7 +154,6 @@ export function dismissToast(id: number): void {
   toasts.value = toasts.value.filter((t) => t.id !== id);
 }
 
-/** Messaggio da mostrare per un errore, senza dettagli tecnici né dati sensibili. */
 export function describeError(e: unknown): string {
   if (e instanceof UserError) return e.message;
   if (e instanceof VaultAuthError) return 'Nome utente o password non validi.';
@@ -201,7 +163,6 @@ export function describeError(e: unknown): string {
   return 'Qualcosa non ha funzionato. Riprova.';
 }
 
-/** Esegue un'azione dell'utente e mostra l'errore, se c'è. Ritorna true se è andata a buon fine. */
 export async function attempt(action: () => Promise<unknown>): Promise<boolean> {
   try {
     await action();
@@ -212,8 +173,6 @@ export async function attempt(action: () => Promise<unknown>): Promise<boolean> 
   }
 }
 
-// ───────────────────────────── Sessione e istantanee ─────────────────────────────
-
 export const session = signal<Session | null>(null);
 export const connection = signal<ConnectionState>('idle');
 export const contacts = signal<Contact[]>([]);
@@ -223,22 +182,13 @@ export const outgoing = signal<OutgoingRequest[]>([]);
 export const blockedIds = signal<string[]>([]);
 export const ownProfile = signal<OwnProfile | null>(null);
 export const ownSettings = signal<Settings | null>(null);
-/** Ultimo evento "messaggi cambiati": la vista chat si ricarica se riguarda lei. */
 export const messagesChanged = signal<{ contactId: string; n: number }>({ contactId: '', n: 0 });
-/** Ultimo evento "messaggi gruppo cambiati": la vista gruppo si ricarica se riguarda lei. */
 export const groupMessagesChanged = signal<{ groupId: string; n: number }>({ groupId: '', n: 0 });
-/** Cambia a ogni avanzamento di un trasferimento: le bolle degli allegati si ridisegnano leggendo `mediaTransfer`. */
 export const transferTick = signal(0);
-/** La chiamata vocale in corso (o in arrivo), se c'è. */
 export const callInfo = signal<CallInfo | null>(null);
 
-// ───────────────────────────── Plugin ─────────────────────────────
-
-/** I plugin installati (vuoto per gli ospiti e prima dell'ingresso). */
 export const pluginList = signal<PluginInfo[]>([]);
-/** Cambia quando cambia l'insieme dei filtri attivi: le bolle già disegnate si ricalcolano. */
 export const pluginRevision = signal(0);
-/** Vero se l'account può usare i plugin (standard, non ospite). */
 export const pluginsAvailable = signal(false);
 
 let pluginHost: PluginHost | null = null;
@@ -284,23 +234,19 @@ function stopPlugins(): void {
   });
 }
 
-/** Il gestore dei plugin della sessione aperta. */
 export function plugins(): PluginHost {
   if (!pluginHost) throw new UserError('Sessione non attiva.');
   return pluginHost;
 }
 
-/** Testo da inviare dopo i filtri in uscita (invariato se non ce ne sono). Lancia se un filtro fallisce. */
 export async function filterOutgoing(text: string): Promise<string> {
   return pluginHost ? pluginHost.outgoing(text) : text;
 }
 
-/** Testo da mostrare dopo i filtri in entrata (mai lancia). */
 export async function filterIncoming(text: string): Promise<string> {
   return pluginHost ? pluginHost.incoming(text) : text;
 }
 
-/** Quanti filtri in entrata sono attivi (legge `pluginRevision`, così chi lo usa si aggiorna). */
 export function incomingFilterCount(): number {
   void pluginRevision.value;
   return pluginHost?.activeCount('incoming') ?? 0;
@@ -314,7 +260,6 @@ function accountService(): AccountService {
     service = new AccountService({
       serverUrl: serverUrl.value,
       autoStart: false,
-      // Senza WebRTC (browser molto vecchi) restano testo e immagini di profilo: il motore lo sa e lo dice.
       ...(BrowserRtc.supported() ? { messenger: { rtc: new BrowserRtc() } } : {}),
     });
     serviceUrl = serverUrl.value;
@@ -431,17 +376,14 @@ export async function createStandard(
   await attach(s);
 }
 
-/** Token ospite appena generato: va mostrato all'utente una volta sola, subito dopo l'ingresso. */
 export const guestTokenNotice = signal<string | null>(null);
 
-/** Entra come ospite. Con un token lo riusa; senza ne genera uno nuovo e lo propone da salvare. */
 export async function signInGuest(token?: string): Promise<void> {
   const s = await accountService().enterGuest(token);
   await attach(s);
   if (token === undefined) guestTokenNotice.value = s.guestToken;
 }
 
-/** Cancella gli account locali scaduti (da chiamare all'avvio). */
 export async function purgeExpiredAccounts(): Promise<number> {
   return accountService().purgeExpired();
 }
@@ -469,14 +411,12 @@ export async function signOut(): Promise<void> {
   await s?.close();
 }
 
-/** Il motore della sessione aperta. Le schermate "interne" esistono solo con una sessione. */
 export function engine(): Messenger {
   const s = session.value;
   if (!s) throw new UserError('Sessione non attiva.');
   return s.messenger;
 }
 
-// Utili alle viste.
 export function contactName(c: Pick<Contact, 'alias' | 'name'>): string {
   return c.alias || c.name;
 }

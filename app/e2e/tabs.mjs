@@ -1,11 +1,3 @@
-/**
- * Un solo apritore per account, nel browser vero: la stessa identità non può essere aperta in due schede
- * (stesso browser) contemporaneamente. Una seconda apertura è rifiutata con una frase chiara; chiusa la prima,
- * la seconda può entrare e trova i dati intatti.
- *
- *   node e2e/tabs.mjs
- */
-
 import { PASSWORD, acceptDisclaimer, createAccount, sleep } from './lib.mjs';
 import { launch, newClient, startStack } from './stack.mjs';
 
@@ -30,7 +22,6 @@ try {
   await createAccount(first.page, { username: 'alice', displayName: 'Alice Rossi' });
   check('scheda 1: account creato e aperto', (await first.page.locator('.shell').count()) === 1);
 
-  // Seconda scheda NELLO STESSO browser (stessi dati, stessi blocchi).
   const second = await first.context.newPage();
   await second.goto(stack.url);
   await login(second);
@@ -39,13 +30,11 @@ try {
   check('scheda 2: non è entrata', (await second.locator('.shell').count()) === 0);
   check('scheda 1: nessun disturbo (resta aperta e funzionante)', (await first.page.locator('.shell').count()) === 1);
 
-  // Una password sbagliata dà il solito errore, senza rivelare che l'account è aperto altrove.
   await second.reload();
   await login(second, { password: 'una password completamente diversa 1' });
   const wrong = await second.locator('[role=alert], .field-error, .toast-error').filter({ hasText: /Nome utente o password non validi/ }).first().innerText({ timeout: 60_000 }).catch(() => '');
   check('password sbagliata: stesso errore di sempre, nessun accenno all\'altra scheda', /non validi/.test(wrong) && !/altra scheda/.test(wrong), wrong.replace(/\s+/g, ' '));
 
-  // La prima scheda esce: il blocco si libera e la seconda può entrare, con i dati intatti.
   await first.page.evaluate(() => {
     window.location.hash = '#/settings';
   });
@@ -57,12 +46,10 @@ try {
   await second.waitForSelector('.shell', { timeout: 60_000 });
   check('scheda 1 uscita: la scheda 2 entra', (await second.locator('.shell').count()) === 1);
 
-  // Ora è la 1 a non poter rientrare.
   await login(first.page);
   const back = await first.page.locator('[role=alert], .field-error, .toast-error').filter({ hasText: /già aperto in un’altra scheda/ }).first().innerText({ timeout: 60_000 }).catch(() => '');
   check('a parti invertite vale lo stesso', /già aperto in un’altra scheda/.test(back));
 
-  // Chiudere la scheda (anche di colpo) libera il blocco.
   await second.close();
   await sleep(500);
   await first.page.reload();

@@ -40,7 +40,6 @@ describe('richieste di contatto in modalità cieca', () => {
     expect(req.name).toBe('Alice');
     expect(req.kind).toBe('standard');
     expect(req.text).toBe('Ciao Bob, sono Alice');
-    // Modalità cieca: né biografia né immagini hanno viaggiato.
     expect(JSON.stringify(req)).not.toContain('biografia');
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
     expect(bob.m.listContacts()).toHaveLength(0);
@@ -59,9 +58,7 @@ describe('richieste di contatto in modalità cieca', () => {
     expect(cB.levelTheyGive).toBe('unknown');
     expect(alice.m.listOutgoing()).toHaveLength(0);
     expect(bob.m.listIncoming()).toHaveLength(0);
-    // Livello Sconosciuto: ancora nessuna immagine, anche dopo l'accettazione.
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
-    // Il numero di sicurezza è lo stesso sui due lati.
     const sn = alice.m.safetyNumberFor(bob.m.fingerprint)!;
     expect(sn).toMatch(/^\d{5}( \d{5}){11}$/);
     expect(bob.m.safetyNumberFor(alice.m.fingerprint)).toBe(sn);
@@ -72,7 +69,6 @@ describe('richieste di contatto in modalità cieca', () => {
     const bob = await mk('Bob');
 
     await expect(alice.m.requestContact('non è un id', 'x')).rejects.toBeInstanceOf(UserError);
-    // Un solo carattere sbagliato: il checksum lo coglie.
     const id = bob.m.userId;
     const flipped = id.slice(0, 7) + (id[7] === 'A' ? 'B' : 'A') + id.slice(8);
     await expect(alice.m.requestContact(flipped, 'x')).rejects.toBeInstanceOf(UserError);
@@ -85,7 +81,6 @@ describe('richieste di contatto in modalità cieca', () => {
     await bob.m.acceptRequest(alice.m.fingerprint);
     await settled(alice, bob);
     await expect(alice.m.requestContact(bob.m.userId, 'terza')).rejects.toThrow(/già nella tua rubrica/);
-    // Bob non può "richiedere" chi gli ha già scritto: deve accettare.
     const carol = await mk('Carol');
     await carol.m.requestContact(bob.m.userId, 'ciao');
     await waitUntil(() => bob.m.listIncoming().length === 1, 'richiesta di Carol');
@@ -101,7 +96,6 @@ describe('richieste di contatto in modalità cieca', () => {
     const text = bob.m.listIncoming()[0]!.text;
     expect([...text].length).toBeLessThanOrEqual(200);
     expect(text).toMatch(/^Ciao sono io/);
-    // Nessun carattere di direzione, di larghezza zero o di controllo.
     expect(text).not.toMatch(/[‪-‮⁦-⁩​-‏\u0000-\u001F]/);
   });
 
@@ -122,7 +116,6 @@ describe('richieste di contatto in modalità cieca', () => {
     await bob.m.ignoreRequest(alice.m.fingerprint);
     expect(bob.m.listIncoming()).toHaveLength(0);
 
-    // Alice non vede alcun rifiuto: la richiesta resta "in attesa" e, scaduta l'attesa, viene rimandata.
     const before = sends;
     clock.advance(11 * 60_000);
     await waitUntil(() => sends > before, 'secondo invio della richiesta');
@@ -239,7 +232,6 @@ describe('ospiti e filtro anti-guest', () => {
     await gus.m.requestContact(bob.m.userId, 'ciao');
     await quiet(500);
     expect(bob.m.listIncoming()).toHaveLength(0);
-    // Dal lato dell'ospite nulla distingue "offline" da "rifiuta gli ospiti".
     expect(gus.m.listOutgoing()).toHaveLength(1);
 
     await bob.m.setSettings({ acceptsGuests: true });

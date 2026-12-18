@@ -21,7 +21,6 @@ try {
   await alice.page.waitForSelector('text=Online');
   await sendRequest(alice.page, bobId, 'Ciao Bob, sono Alice: ci siamo conosciuti alla conferenza.');
   await shot(alice.page, OUT, '12-alice-requests-out');
-  // Bob riceve la richiesta (cieca)
   await bob.page.getByRole('button', { name: 'Richieste di contatto (1)' }).waitFor({ timeout: 20_000 });
   await openRequests(bob.page);
   await shot(bob.page, OUT, '13-bob-requests-in');
@@ -37,7 +36,6 @@ try {
   await sleep(1500);
   await shot(alice.page, OUT, '14-alice-chat');
   await shot(bob.page, OUT, '15-bob-chat');
-  // mobile
   await alice.page.setViewportSize({ width: 390, height: 844 });
   await sleep(300);
   await shot(alice.page, OUT, '16-alice-chat-mobile');

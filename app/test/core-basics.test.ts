@@ -125,7 +125,6 @@ describe('ID utente', () => {
     expect(decodeUserId(text.slice(0, -1))).toBeNull();
     expect(decodeUserId('ciao mondo')).toBeNull();
     expect(decodeUserId('')).toBeNull();
-    // Caratteri fuori alfabeto (0, 1, 8, 9 non esistono in base32)
     expect(decodeUserId(text.replace(/[A-Z2-7]/, '1'))).toBeNull();
   });
 
@@ -215,7 +214,7 @@ describe('padding', () => {
   it('unpad rifiuta lunghezze incoerenti e riempimento non nullo', () => {
     const padded = pad(utf8('x'));
     const lie = padded.slice();
-    lie[3] = 250; // dichiara 250 byte in un blocco da 256
+ lie[3] = 250;
     expect(unpad(lie.subarray(0, 250))).toBeNull();
     const dirty = padded.slice();
     dirty[200] = 1;
@@ -267,7 +266,6 @@ describe('busta sealed-sender', () => {
     const bob = generateIdentity();
     await expect(seal(bob.publicKey, new Uint8Array(MAX_INNER_BYTES + 1))).rejects.toThrow();
     const ok = await seal(bob.publicKey, new Uint8Array(MAX_INNER_BYTES));
-    // La busta in base64 deve stare nel limite del server (64 KiB di payload).
     expect(Math.ceil((ok.length * 4) / 3)).toBeLessThan(96 * 1024);
     expect((await open(bob.seed, ok))?.length).toBe(MAX_INNER_BYTES);
   });

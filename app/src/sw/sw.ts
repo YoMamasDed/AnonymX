@@ -1,25 +1,9 @@
 /// <reference lib="webworker" />
-/**
- * Service worker di AnonymX. Fa tre cose, e solo queste:
- *
- *  1. Tiene in cache il "guscio" dell'app (HTML, JS, CSS, icone) così si apre anche senza rete.
- *  2. Non tocca mai nulla che non sia dello stesso origine e non è mai nel percorso dei messaggi
- *     (il WebSocket non passa dal service worker). Non salva dati dell'utente: la cache contiene
- *     solo file pubblici dell'applicazione.
- *  3. Esegue il controllo di autodistruzione per inattività quando il browser lo sveglia
- *     (Periodic Background Sync, dove disponibile) e a ogni attivazione.
- *
- * Gli aggiornamenti NON si applicano da soli: la nuova versione resta "in attesa" finché
- * l'utente non la accetta (o chiude tutte le schede). Così una sessione aperta non cambia
- * codice sotto i piedi.
- */
 
 import { destroyExpiredVaults } from '../core/expiry';
 
 declare const self: ServiceWorkerGlobalScope;
-/** Elenco [percorso relativo, revisione] dei file da tenere in cache. Lo inserisce la build. */
 declare const __PRECACHE__: ReadonlyArray<readonly [string, string]>;
-/** Nome della cache di questa versione (dipende dal contenuto di tutti i file). */
 declare const __CACHE_NAME__: string;
 
 const CACHE_PREFIX = 'ax-shell-';
@@ -34,7 +18,6 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(__CACHE_NAME__);
       await Promise.all(
         SHELL_URLS.map(async (url) => {
-          // `reload`: bypassa la cache HTTP del browser, altrimenti si potrebbe congelare un file vecchio.
           const response = await fetch(new Request(url, { cache: 'reload' }));
           if (!response.ok) throw new Error(`precache fallita: ${url} (${response.status})`);
           await cache.put(url, response);
@@ -66,7 +49,6 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // Niente di ciò che esce dall'origine passa di qui.
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
@@ -79,7 +61,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // File del guscio: dalla cache; tutto il resto, dalla rete senza memorizzarlo.
   if (SHELL_URLS.includes(url.origin + url.pathname)) {
     event.respondWith(
       (async () => {

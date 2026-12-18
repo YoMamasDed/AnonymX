@@ -14,11 +14,6 @@ import { RichMessageText } from './CodeSandbox';
 
 const PAGE = 60;
 
-/**
- * Il testo di un messaggio. Quelli in arrivo passano dai filtri in entrata dei plugin, ma solo per essere
- * MOSTRATI (il messaggio salvato resta quello ricevuto). Finché il risultato non c'è il testo originale
- * resta nascosto: così un filtro che lo oscura non lo fa «lampeggiare» in chiaro.
- */
 function MessageText({ m }: { m: StoredMessage }) {
   const filtered = m.dir === 'in' && incomingFilterCount() > 0;
   const revision = pluginRevision.value;
@@ -51,7 +46,6 @@ function MessageText({ m }: { m: StoredMessage }) {
 function Bubble({ m, selected, onToggle, onDelete }: { m: StoredMessage; selected: boolean; onToggle: () => void; onDelete: () => void }) {
   const out = m.dir === 'out';
   const toggle = () => {
-    // Se l'utente sta selezionando del testo, non è un tocco.
     if (window.getSelection()?.toString()) return;
     onToggle();
   };

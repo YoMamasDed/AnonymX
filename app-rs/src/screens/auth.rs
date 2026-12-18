@@ -1,6 +1,3 @@
-//! Accesso: entra (archivio locale cifrato), crea account, modalità ospite.
-//! Stessi testi, stesse regole e stessa struttura dell'app TypeScript.
-
 use crate::dom::{div, main_class, p, El};
 use crate::i18n;
 use crate::icons::{icon, logo};
@@ -277,7 +274,6 @@ fn server_field(app: &App) -> El {
         .child(stack)
 }
 
-/// Modale mostrato una sola volta dopo la creazione di un account ospite.
 pub fn guest_token_modal(_app: &App, token: &str) -> El {
     let body = div("stack")
         .style("gap", "12px")

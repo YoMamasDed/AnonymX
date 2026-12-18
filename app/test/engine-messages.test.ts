@@ -47,12 +47,10 @@ describe('messaggi', () => {
     await waitUntil(async () => (await textsIn(alice, bob.m.fingerprint)).length === 1, 'Alice riceve 1 messaggio');
     await settled(alice, bob);
 
-    // Ciascuno riceve nell'ordine d'invio dell'altro; fra le due direzioni conta l'arrivo locale.
     expect(await textsIn(bob, alice.m.fingerprint)).toEqual(['uno', 'tre']);
     expect(await textsIn(alice, bob.m.fingerprint)).toEqual(['due']);
     expect([...(await texts(alice, bob.m.fingerprint))].sort()).toEqual(['due', 'tre', 'uno']);
 
-    // I messaggi che Alice ha mandato risultano consegnati; quelli di Bob pure.
     const outA = (await allMessages(alice, bob.m.fingerprint)).filter((m) => m.dir === 'out');
     expect(outA.map((m) => m.status)).toEqual(['delivered', 'delivered']);
     const outB = (await allMessages(bob, alice.m.fingerprint)).filter((m) => m.dir === 'out');
@@ -80,17 +78,14 @@ describe('messaggi', () => {
     const { alice, bob } = await pair({ a: { clock } });
     bob.m.stop();
     await alice.m.sendText(bob.m.fingerprint, 'mentre non c’eri');
-    // Il server non comunica l'esito: il primo invio risulta «inviato», non consegnato.
     await quiet(300);
     expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
     expect(alice.m.pendingOutbox).toBe(1);
-    // Senza ack, allo scadere dell'attesa il messaggio torna «in coda» e viene ritrasmesso.
     clock.advance(16_000);
     await waitUntil(async () => (await allMessages(alice, bob.m.fingerprint)).at(-1)?.status === 'queued', 'di nuovo in coda');
     expect(alice.m.pendingOutbox).toBe(1);
 
     const bob2 = await restart(bob);
-    // Trascorre l'attesa di ritrasmissione (orologio di prova).
     await advanceUntil(clock, 70_000, async () => (await textsIn(bob2, alice.m.fingerprint)).includes('mentre non c’eri'), 'recapito dopo il ritorno');
     await waitUntil(async () => (await allMessages(alice, bob.m.fingerprint)).at(-1)?.status === 'delivered', 'consegnato');
     expect(alice.m.pendingOutbox).toBe(0);
@@ -102,12 +97,10 @@ describe('messaggi', () => {
 
     await alice.m.sendText(bob.m.fingerprint, 'importante');
     await waitUntil(async () => (await texts(bob, alice.m.fingerprint)).includes('importante'), 'Bob riceve');
-    // Alice sparisce prima che l'ack di Bob (ritardato) parta: l'ack va perso.
     alice.m.stop();
     await quiet(700);
 
     const alice2 = await restart(alice);
-    // Il messaggio è ancora in coda sul disco di Alice, non confermato.
     expect(alice2.m.pendingOutbox).toBe(1);
     expect((await allMessages(alice2, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
 
@@ -124,7 +117,6 @@ describe('messaggi', () => {
     await alice.m.sendText(bob.m.fingerprint, 'una volta sola');
     await quiet(300);
     expect(alice.m.pendingOutbox).toBe(1);
-    // La busta sigillata, così com'è sulla rete.
     const mid = alice.m.outboxMids[0]!;
     const envelope = alice.m.peekOutboxPayload(mid)!;
 
@@ -132,7 +124,6 @@ describe('messaggi', () => {
     await advanceUntil(clock, 70_000, async () => (await texts(bob2, alice.m.fingerprint)).length === 1, 'prima consegna');
     await waitUntil(() => alice.m.pendingOutbox === 0, 'ack ricevuto');
 
-    // Un osservatore sulla rete (o un server malevolo) rimanda la stessa busta più volte.
     const spy = await rawClient(server);
     for (let i = 0; i < 3; i++) spy.send(bob.m.fingerprint, envelope);
     await quiet(500);
@@ -145,29 +136,24 @@ describe('messaggi', () => {
     await alice.m.sendText(bob.m.fingerprint, 'prima');
     await waitUntil(async () => (await texts(bob, alice.m.fingerprint)).length === 1, 'prima');
 
-    // Un estraneo si presenta come Alice (il mittente della busta sigillata non è autenticato)
-    // e manda cifrati casuali: la decifratura Signal fallisce e non cambia nulla.
     const intruder = await rawClient(server);
     const bobPub = bob.identity.publicKey;
     for (let i = 0; i < 9; i++) {
       const body = new Uint8Array(16 + 1 + 80);
       crypto.getRandomValues(body);
-      body[16] = 1; // finto tipo Whisper
+ body[16] = 1;
       const inner = encodeInner(InnerType.Signal, alice.identity.publicKey, body);
       intruder.send(bob.m.fingerprint, await seal(bobPub, inner));
     }
-    // Busta sigillata correttamente ma con contenuto interno troncato.
     intruder.send(bob.m.fingerprint, await seal(bobPub, utf8('troppo corto')));
-    // Busta non decifrabile affatto.
     intruder.send(bob.m.fingerprint, new Uint8Array(300).fill(7));
     await quiet(600);
     intruder.stop();
 
     expect(await texts(bob, alice.m.fingerprint)).toEqual(['prima']);
     const warned = bob.events.some((e) => e.type === 'notice' && e.level === 'warn');
-    expect(warned).toBe(true); // otto decifrature fallite di fila suggeriscono il ripristino
+ expect(warned).toBe(true);
 
-    // Il ratchet non è stato toccato: i messaggi veri continuano a passare, nei due sensi.
     await alice.m.sendText(bob.m.fingerprint, 'seconda');
     await bob.m.sendText(alice.m.fingerprint, 'risposta');
     await waitUntil(async () => (await texts(bob, alice.m.fingerprint)).includes('seconda'), 'seconda');
@@ -192,7 +178,6 @@ describe('messaggi', () => {
     await alice.m.sendText(bob.m.fingerprint, 'mi senti?');
     await quiet(500);
     expect(await texts(bob, alice.m.fingerprint)).toEqual([]);
-    // Nessun segnale al mittente: resta "inviato".
     expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
     await expect(bob.m.sendText(alice.m.fingerprint, 'no')).rejects.toThrow(/bloccato/);
 
@@ -210,7 +195,6 @@ describe('messaggi', () => {
     bob.m.stop();
     await alice.m.sendText(bob.m.fingerprint, 'ripensamento');
     await quiet(300);
-    // Dopo un tentativo senza ack il messaggio torna in coda (non ancora partito davvero).
     clock.advance(16_000);
     await waitUntil(async () => (await allMessages(alice, bob.m.fingerprint)).at(-1)?.status === 'queued', 'di nuovo in coda');
     const draft = (await allMessages(alice, bob.m.fingerprint)).at(-1)!;
@@ -240,7 +224,6 @@ describe('messaggi', () => {
     expect(await bob.m.getMessages(alice.m.fingerprint)).toEqual([]);
     expect(await bob.storage.list(`m:${alice.m.fingerprint}`)).toEqual([]);
 
-    // Alice non riceve alcun avviso: i suoi messaggi finiscono nel vuoto.
     await alice.m.sendText(bob.m.fingerprint, 'ci sei?');
     await quiet(400);
     expect(bob.m.getContact(alice.m.fingerprint)).toBeUndefined();
@@ -263,6 +246,6 @@ describe('dettagli di trasporto', () => {
     }
     const second = alice.m.peekOutboxPayload(mid)!;
     expect(Buffer.from(second).equals(Buffer.from(first))).toBe(true);
-    expect(fromB64('AA==')).toEqual(new Uint8Array([0])); // sanity dell'helper
+ expect(fromB64('AA==')).toEqual(new Uint8Array([0]));
   });
 });

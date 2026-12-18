@@ -1,8 +1,3 @@
-/**
- * Abusi di risorse, emersi dalla revisione indipendente: client che non leggono, indirizzi IPv6 ruotati,
- * connessioni non autenticate, PING a raffica, verifiche di firma a volontà.
- */
-
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -39,9 +34,9 @@ describe('prefissi IPv6 e tetto globale', () => {
     await a.connect(srv.port, { headers: { 'X-Forwarded-For': '2001:db8:1:2::1' } });
     await a.waitFor('HELLO');
     await b.connect(srv.port, { headers: { 'X-Forwarded-For': '2001:db8:1:2:ffff:aaaa:bbbb:cccc' } });
-    assert.equal(await b.waitForClose(), 1013); // stesso /64: oltre il tetto
+ assert.equal(await b.waitForClose(), 1013);
     await c.connect(srv.port, { headers: { 'X-Forwarded-For': '2001:db8:1:3::1' } });
-    await c.waitFor('HELLO'); // altro /64: ha il suo posto
+ await c.waitFor('HELLO');
     await a.close();
     await c.close();
     await srv.stop();
@@ -59,7 +54,6 @@ describe('prefissi IPv6 e tetto globale', () => {
     const extra = new TestClient();
     await extra.connect(srv.port, { headers: { 'X-Forwarded-For': '198.51.100.99' } });
     assert.equal(await extra.waitForClose(), 1013);
-    // Liberato un posto, si può di nuovo.
     await kept[0]!.close();
     await sleep(100);
     const again = new TestClient();
@@ -125,7 +119,7 @@ describe('verifiche di firma: tetto globale', () => {
     const clients: TestClient[] = [];
     for (let i = 1; i <= 6; i++) {
       const c = new TestClient();
-      await c.connect(srv.port, { headers: { 'X-Forwarded-For': `203.0.113.${i}` } }); // ognuna con la sua origine
+ await c.connect(srv.port, { headers: { 'X-Forwarded-For': `203.0.113.${i}` } });
       await c.authenticate();
       clients.push(c);
     }
@@ -142,7 +136,6 @@ describe('verifiche di firma: tetto globale', () => {
 
 describe('client che non legge', () => {
   it('viene troncato quando la coda supera la soglia, e il resto del server non ne risente', async () => {
-    // Soglia bassa e limiti di inoltro alti: così il test finisce in fretta ma esercita il percorso vero.
     const srv = await startServer({
       ANONYMX_MAX_BUFFERED_BYTES: String(256 * 1024),
       ANONYMX_RELAY_BURST: '100000',
@@ -159,7 +152,7 @@ describe('client che non legge', () => {
     assert.equal(srv.server.activeSessions, 3);
 
     sloth.pauseReading();
-    const payload = Buffer.alloc(48 * 1024, 0x61).toString('base64'); // ~64 KiB di testo
+ const payload = Buffer.alloc(48 * 1024, 0x61).toString('base64');
     let sent = 0;
     while (srv.server.activeSessions === 3 && sent < 1500) {
       sender.send({ t: 'RELAY', to: sloth.identity.fingerprint, payload });
@@ -168,10 +161,8 @@ describe('client che non legge', () => {
     }
     const sentMiB = (sent * 64) / 1024;
     assert.equal(srv.server.activeSessions, 2, `la sessione lenta doveva essere troncata (inviati ${sentMiB.toFixed(0)} MiB)`);
-    // Il tetto del kernel (buffer TCP) conta, ma non può essere "tutto": ben prima dei 96 MiB massimi del ciclo.
     assert.ok(sent < 1500, `troncata solo dopo ${sentMiB.toFixed(0)} MiB`);
 
-    // Da quel momento le buste per lui vengono scartate in silenzio; chi non c'entra continua a lavorare.
     sender.clearReceived();
     sender.send({ t: 'RELAY', to: sloth.identity.fingerprint, payload: 'AAAA' });
     await sleep(150);
@@ -200,7 +191,6 @@ describe('configurazione dei nuovi limiti', () => {
     assert.throws(() => loadConfig(dev({ ANONYMX_MAX_CONNECTIONS: '0' })), ConfigError);
     assert.throws(() => loadConfig(dev({ ANONYMX_MAX_PREAUTH_FRAMES: '0' })), ConfigError);
     assert.throws(() => loadConfig(dev({ ANONYMX_AUTH_GLOBAL_BURST: '0' })), ConfigError);
-    // Una soglia più piccola di due frame trasformerebbe ogni inoltro normale in «client lento».
     assert.throws(() => loadConfig(dev({ ANONYMX_MAX_BUFFERED_BYTES: '1000' })), ConfigError);
   });
 });

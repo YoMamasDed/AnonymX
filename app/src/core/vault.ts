@@ -1,40 +1,3 @@
-/**
- * Archivio locale cifrato (il "SQLCipher" del web).
- *
- * Tutto ciò che l'app ricorda — contatti, messaggi, chiavi Signal, impostazioni —
- * sta in un database IndexedDB per account, e ogni riga è cifrata con
- * AES-256-GCM. Su disco restano in chiaro soltanto:
- *   - il nome del database (hash del nome utente: non lo rivela, ma chi lo
- *     indovina può verificare che l'account esista su questo dispositivo);
- *   - l'header: parametri Argon2, sale e la chiave dei dati avvolta (DEK);
- *   - la policy di auto-distruzione (giorni e ultimo accesso), perché deve poter
- *     essere letta prima dello sblocco (vedi expiry.ts);
- *   - il numero e la dimensione delle righe per "tabella" (etichette opache).
- *
- * Gerarchia delle chiavi:
- *
- *   password ──Argon2id(sale)──▶ KEK ──AES-GCM──▶ DEK (casuale, 256 bit)
- *   DEK ──HKDF "rows"──▶ chiave AES-GCM delle righe
- *   DEK ──HKDF "ids" ──▶ chiave HMAC per gli identificativi opachi
- *
- * Una riga è `(chiaveOpaca, etichetta, iv, ciphertext)` con
- *   chiaveOpaca = HMAC(idKey, tabella ‖ 0 ‖ id)
- *   AAD         = etichetta ‖ "|" ‖ chiaveOpaca
- *   plaintext   = lp(tabella) ‖ lp(id) ‖ contenuto
- * Il nome logico sta dentro il plaintext cifrato: serve a ruotare le chiavi
- * (le chiavi opache dipendono dalla DEK e vanno ricalcolate) e permette di
- * controllare che la riga letta sia davvero quella richiesta.
- *
- * LIMITI, da dichiarare all'utente:
- *   - Non esiste recupero della password: senza, la DEK non si ricostruisce.
- *   - Cancellare da IndexedDB non garantisce la sovrascrittura fisica: il browser
- *     può lasciare residui su disco. `rekey()` ruota la DEK, ma i residui vecchi
- *     si decifrano ancora con la vecchia DEK per chi riesca a recuperare anche
- *     il vecchio header e conosca la password. La difesa reale è la password.
- *   - Un attaccante con scrittura sul disco può riportare una riga a una versione
- *     precedente (rollback): nel browser non c'è un contatore monotono affidabile.
- */
-
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { b64, b64u, bs, concat, fromB64, hex, lp, randomBytes, readU16, utf8, type Bytes } from './bytes.js';
@@ -60,7 +23,6 @@ export class VaultExistsError extends Error {
   }
 }
 
-/** L'account è già aperto in un'altra scheda o finestra (di questo stesso browser). */
 export class VaultBusyError extends Error {
   constructor() {
     super('Questo account è già aperto in un\'altra scheda o finestra');
@@ -95,8 +57,6 @@ export interface VaultOptions {
   onProgress?: (fraction: number) => void;
 }
 
-// ───────────────────────────── IndexedDB (promisificato) ─────────────────────────────
-
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
@@ -119,8 +79,6 @@ function openDb(name: string, create: boolean): Promise<IDBDatabase> {
       const db = r.result;
       if (ev.oldVersion === 0) {
         if (!create) {
-          // Apertura di sola lettura di un DB inesistente: l'upgrade lo creerebbe
-          // vuoto. Annulliamo, così non resta nulla su disco.
           r.transaction?.abort();
           return;
         }
@@ -128,7 +86,6 @@ function openDb(name: string, create: boolean): Promise<IDBDatabase> {
         const rows = db.createObjectStore(STORE_ROWS);
         rows.createIndex(IDX_TAG, 'tag', { unique: false });
       }
-      // Anche un archivio creato dalla v1 acquista lo store dei blocchi.
       if (!db.objectStoreNames.contains(STORE_CHUNKS)) db.createObjectStore(STORE_CHUNKS);
     };
     r.onsuccess = () => resolve(r.result);
@@ -142,7 +99,6 @@ async function databaseExists(name: string): Promise<boolean> {
     const list = await indexedDB.databases();
     return list.some((d) => d.name === name);
   }
-  // Fallback per browser senza `databases()`: apriamo senza creare.
   try {
     const db = await openDb(name, false);
     db.close();
@@ -157,12 +113,9 @@ function deleteDb(name: string): Promise<void> {
     const r = indexedDB.deleteDatabase(name);
     r.onsuccess = () => resolve();
     r.onerror = () => reject(r.error ?? new Error('cancellazione fallita'));
-    // Verrà cancellato appena le altre connessioni si chiudono.
     r.onblocked = () => resolve();
   });
 }
-
-// ───────────────────────────── Codifica dei valori ─────────────────────────────
 
 function encodeValue(value: unknown): Bytes {
   return utf8(JSON.stringify(value, (_k, v: unknown) => (v instanceof Uint8Array ? { $u8: b64(v) } : v)));
@@ -195,8 +148,6 @@ function unframe(plain: Uint8Array): { table: string; id: string; payload: Bytes
   return { table, id, payload: bs(plain.slice(off)) };
 }
 
-// ───────────────────────────── Nome del database ─────────────────────────────
-
 export function normalizeUsername(username: string): string {
   return username.normalize('NFKC').trim().toLowerCase();
 }
@@ -205,9 +156,6 @@ export function dbNameFor(username: string): string {
   return DB_PREFIX + hex(sha256(utf8(`ANONYMX-DB\0${normalizeUsername(username)}`))).slice(0, 32);
 }
 
-// ───────────────────────────── Lock lettori/scrittore ─────────────────────────────
-
-/** Le operazioni normali condividono; la rotazione delle chiavi è esclusiva. */
 class RwGate {
   private active = 0;
   private exclusive: Promise<void> | null = null;
@@ -237,8 +185,6 @@ class RwGate {
     }
   }
 }
-
-// ───────────────────────────── Primitive di avvolgimento ─────────────────────────────
 
 async function importKek(raw: Bytes): Promise<CryptoKey> {
   return globalThis.crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -311,21 +257,10 @@ function checkHeader(header: HeaderRecord): Argon2Params {
   return kdf;
 }
 
-// ─────────────────────── un solo apritore per account ───────────────────────
-
 interface LockManagerLike {
   request(name: string, options: { ifAvailable: boolean }, callback: (lock: unknown) => Promise<void> | void): Promise<unknown>;
 }
 
-/**
- * Blocco esclusivo (Web Locks) per tutta la vita di un Vault aperto. Perché: il ratchet di Signal e la rubrica sono
- * stato che si riscrive per intero a ogni messaggio. Due schede che aprono lo STESSO account fanno scritture
- * concorrenti sullo stesso archivio, con catene di cifratura divergenti, contatori riusati e livelli di
- * relazione «annullati» da una scheda rimasta indietro. La seconda apertura viene quindi rifiutata.
- *
- * Il blocco lo rilascia il browser anche se la scheda si chiude di colpo. Dove l'API non esiste (vecchi browser, test
- * in Node) non c'è esclusione: ritorna `undefined`. Ritorna `'busy'` se qualcun altro lo tiene.
- */
 async function acquireTabLock(dbName: string): Promise<(() => void) | 'busy' | undefined> {
   const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
   if (!locks || typeof locks.request !== 'function') return undefined;
@@ -336,14 +271,11 @@ async function acquireTabLock(dbName: string): Promise<(() => void) | 'busy' | u
           resolve('busy');
           return undefined;
         }
-        // Il blocco resta preso finché questa promessa non si risolve, cioè finché non si chiama `release`.
         return new Promise<void>((release) => resolve(() => release()));
       })
       .catch(() => resolve(undefined));
   });
 }
-
-// ───────────────────────────────── Vault ─────────────────────────────────
 
 export type VaultOp =
   | { table: string; id: string; value: unknown }
@@ -376,8 +308,6 @@ export class Vault {
     this.salt = salt;
   }
 
-  // ───────────── ciclo di vita ─────────────
-
   static async exists(username: string): Promise<boolean> {
     return databaseExists(dbNameFor(username));
   }
@@ -385,7 +315,6 @@ export class Vault {
   static async create(username: string, password: string, options: VaultOptions = {}): Promise<Vault> {
     const name = dbNameFor(username);
     if (await databaseExists(name)) {
-      // Un database senza header è il residuo di una creazione interrotta: lo rimpiazziamo.
       const probe = await openDb(name, false).catch(() => null);
       const header = probe ? await readHeader(probe) : undefined;
       probe?.close();
@@ -420,10 +349,6 @@ export class Vault {
     return new Vault(username, db, keys, kek, kdf, salt, held ?? null);
   }
 
-  /**
-   * Un nome utente inesistente e una password sbagliata sono indistinguibili,
-   * anche nel tempo: in entrambi i casi si paga una derivazione Argon2.
-   */
   static async unlock(username: string, password: string, options: VaultOptions = {}): Promise<Vault> {
     const name = dbNameFor(username);
     let db: IDBDatabase | null = null;
@@ -451,8 +376,6 @@ export class Vault {
       }
       const keys = await deriveSubKeys(dek);
       dek.fill(0);
-      // Solo a password GIUSTA si può dire «già aperto altrove»: prima, nome inesistente e password sbagliata
-      // restano indistinguibili (anche se qui la risposta riguarda soltanto questo browser).
       const held = await acquireTabLock(name);
       if (held === 'busy') throw new VaultBusyError();
       return new Vault(username, db, keys, kek, kdf, bs(Uint8Array.from(header.salt)), held ?? null);
@@ -466,11 +389,6 @@ export class Vault {
     await deleteDb(dbNameFor(username));
   }
 
-  /**
-   * Chiude la connessione e rilascia il blocco dell'account: ogni uso successivo lancia. Le chiavi sono `CryptoKey` NON
-   * estraibili: senza il database non servono a nulla, ma restano in memoria finché l'oggetto non viene scartato
-   * (JavaScript non permette di azzerarle). Chi blocca deve quindi anche lasciar andare il riferimento al Vault.
-   */
   lock(): void {
     this.db?.close();
     this.db = null;
@@ -489,7 +407,6 @@ export class Vault {
     return this.db;
   }
 
-  /** Riverifica la password senza toccare lo stato (es. prima di un'azione distruttiva). */
   async verifyPassword(password: string): Promise<boolean> {
     const header = await readHeader(this.handle);
     if (!header) return false;
@@ -503,8 +420,6 @@ export class Vault {
       return false;
     }
   }
-
-  // ───────────── identificativi opachi ─────────────
 
   private async hmac(label: string, data: Uint8Array, keys = this.keys): Promise<Bytes> {
     const sig = await globalThis.crypto.subtle.sign('HMAC', keys.idKey, concat(utf8(label), Uint8Array.of(0), data));
@@ -524,8 +439,6 @@ export class Vault {
     if (keys === this.keys) this.tagCache.set(table, tag);
     return tag;
   }
-
-  // ───────────── cifratura delle righe ─────────────
 
   private aad(tag: string, key: string): Bytes {
     return utf8(`${tag}|${key}`);
@@ -572,8 +485,6 @@ export class Vault {
     }
   }
 
-  // ───────────── API ─────────────
-
   async get<T>(table: string, id: string): Promise<T | undefined> {
     return this.gate.shared(async () => {
       const payload = await this.getRaw(table, id);
@@ -606,7 +517,6 @@ export class Vault {
     return this.gate.shared(() => this.write([], [{ table, id }]));
   }
 
-  /** Scrive e cancella più righe in un'unica transazione: o tutte o nessuna. */
   async batch(ops: VaultOp[]): Promise<void> {
     return this.gate.shared(() => {
       const puts: Array<{ table: string; id: string; payload: Uint8Array }> = [];
@@ -623,8 +533,6 @@ export class Vault {
     puts: Array<{ table: string; id: string; payload: Uint8Array }>,
     dels: Array<{ table: string; id: string }>,
   ): Promise<void> {
-    // Tutta la crittografia (asincrona) PRIMA di aprire la transazione: una
-    // transazione IndexedDB si chiude da sola se il ciclo degli eventi si svuota.
     const sealed: Array<{ key: string; row: RowRecord }> = [];
     for (const p of puts) sealed.push(await this.sealRow(p.table, p.id, p.payload));
     const delKeys: string[] = [];
@@ -637,7 +545,6 @@ export class Vault {
     await txDone(tx);
   }
 
-  /** Decifra tutte le righe di una tabella. Per tabelle piccole (contatti, coda). */
   async list<T>(table: string): Promise<T[]> {
     return this.gate.shared(async () => {
       const tag = await this.tagFor(table);
@@ -663,14 +570,12 @@ export class Vault {
     });
   }
 
-  /** Cancella tutte le righe di una tabella senza decifrarle. Ritorna quante. */
   async clearTable(table: string): Promise<number> {
     return this.gate.shared(async () => {
       const tag = await this.tagFor(table);
       const tx = this.handle.transaction(STORE_ROWS, 'readwrite');
       const store = tx.objectStore(STORE_ROWS);
       let removed = 0;
-      // Cursore: nessun `await` dentro la transazione.
       const cursorReq = store.index(IDX_TAG).openKeyCursor(IDBKeyRange.only(tag));
       cursorReq.onsuccess = () => {
         const cursor = cursorReq.result;
@@ -683,12 +588,6 @@ export class Vault {
       return removed;
     });
   }
-
-  // ───────────── blocchi di file (fuori dalla rotazione delle chiavi) ─────────────
-  //
-  // I blocchi arrivano GIÀ cifrati (AES-GCM con una chiave per file, che sta in una riga
-  // normale della tabella `bm:*`). Qui sono solo byte opachi, con un identificativo casuale
-  // come chiave. `rekey()` non li tocca: scrivono e leggono da uno store a parte.
 
   async putChunk(id: string, data: Uint8Array): Promise<void> {
     return this.gate.shared(async () => {
@@ -715,8 +614,6 @@ export class Vault {
     });
   }
 
-  // ───────────── policy di auto-distruzione (in chiaro, vedi intestazione) ─────────────
-
   async getPolicy(): Promise<PolicyRecord> {
     const p = (await req(this.handle.transaction(STORE_META).objectStore(STORE_META).get('policy'))) as PolicyRecord | undefined;
     return p ?? { destructDays: 0, lastActiveAt: Date.now() };
@@ -730,23 +627,14 @@ export class Vault {
     return next;
   }
 
-  /** Segna l'account come attivo adesso. */
   async touch(now = Date.now()): Promise<void> {
     await this.setPolicy({ lastActiveAt: now });
   }
 
-  // ───────────── rotazione delle chiavi ─────────────
-
-  /**
-   * Genera una nuova DEK e ricifra tutto. Si usa dopo una cancellazione di chat
-   * o un cambio password, per non lasciare righe decifrabili con la chiave
-   * vecchia. Atomico: o tutto passa alla nuova chiave, o nulla cambia.
-   */
   async rekey(): Promise<void> {
     return this.rotate(this.kek, this.kdf, this.salt);
   }
 
-  /** Cambia la password: nuovo sale, nuova KEK, e rotazione della DEK. */
   async changePassword(oldPassword: string, newPassword: string, options: VaultOptions = {}): Promise<void> {
     if (!(await this.verifyPassword(oldPassword))) throw new VaultAuthError();
     const kdf = options.argon2 ?? this.kdf;
@@ -788,7 +676,6 @@ export class Vault {
       tx.objectStore(STORE_META).put(nextHeader, 'header');
       await txDone(tx);
 
-      // Solo a transazione confermata passiamo allo stato nuovo.
       this.keys = next;
       this.kek = kek;
       this.kdf = kdf;

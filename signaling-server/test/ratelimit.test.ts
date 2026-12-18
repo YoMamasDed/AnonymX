@@ -21,11 +21,9 @@ describe('token bucket', () => {
     assert.equal(limiter.allow(0), true);
     assert.equal(limiter.allow(0), false);
 
-    // Dopo un secondo torna disponibile esattamente un token.
     assert.equal(limiter.allow(1000), true);
     assert.equal(limiter.allow(1000), false);
 
-    // Dopo un tempo lungo il bucket è pieno, non oltre.
     assert.equal(limiter.allow(1_000_000), true);
     assert.equal(limiter.allow(1_000_000), true);
     assert.equal(limiter.allow(1_000_000), false);
@@ -44,7 +42,6 @@ describe('token bucket', () => {
     limiter.allow('b', 0);
     assert.equal(limiter.size, 2);
 
-    // A t=10s i bucket si sono ricaricati completamente e sono inattivi.
     assert.equal(limiter.sweep(10_000), 2);
     assert.equal(limiter.size, 0);
   });
@@ -52,8 +49,8 @@ describe('token bucket', () => {
   it('libera anche i bucket che non si ricaricano mai, dopo un tempo lungo', () => {
     const limiter = new KeyedLimiter({ capacity: 2, refillPerSec: 0 }, 1000, 5000);
     limiter.allow('a', 0);
-    assert.equal(limiter.sweep(2000), 0); // inattivo ma non ancora "stale"
-    assert.equal(limiter.sweep(6000), 1); // oltre la soglia dura
+ assert.equal(limiter.sweep(2000), 0);
+ assert.equal(limiter.sweep(6000), 1);
     assert.equal(limiter.size, 0);
   });
 });
@@ -85,9 +82,6 @@ describe('rate limiting sul protocollo', () => {
     const err = await alice.waitFor('RELAY_ERR');
     assert.equal(err.code, 'RATE_LIMITED');
 
-    // Il rate limit non deve buttare giù la connessione: chi supera la soglia
-    // rallenta, non viene disconnesso. Disconnettere renderebbe banale un
-    // attacco di negazione del servizio contro un utente specifico.
     assert.ok(alice.frames.every((f) => f.t !== 'BYE'));
 
     await alice.close();

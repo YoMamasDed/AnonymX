@@ -1,12 +1,3 @@
-/**
- * Installazione e aggiornamento della PWA.
- *
- *  - `installPrompt`: il browser (Chrome/Edge su Android e PC) ci offre di installare l'app; noi la
- *    proponiamo con un pulsante invece di lasciarla comparire a caso.
- *  - `updateWaiting`: c'è una versione nuova già scaricata e in attesa; si applica solo se l'utente
- *    lo decide (chiude la sessione).
- */
-
 import { signal } from '@preact/signals';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -29,13 +20,12 @@ function isStandalone(): boolean {
 export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
   const event = installPrompt.value;
   if (!event) return 'unavailable';
-  installPrompt.value = null; // l'evento si può usare una volta sola
+ installPrompt.value = null;
   await event.prompt();
   const choice = await event.userChoice;
   return choice.outcome;
 }
 
-/** Applica l'aggiornamento in attesa: la pagina si ricarica (la sessione si chiude). */
 export function applyUpdate(): void {
   const waiting = updateWaiting.value;
   if (!waiting) return;
@@ -43,7 +33,6 @@ export function applyUpdate(): void {
   waiting.postMessage({ type: 'SKIP_WAITING' });
 }
 
-/** Chiede al service worker di cancellare gli archivi scaduti (se c'è). */
 export function askServiceWorkerToPurge(): void {
   navigator.serviceWorker?.controller?.postMessage({ type: 'PURGE_EXPIRED' });
 }
@@ -60,7 +49,6 @@ async function registerPeriodicExpiryCheck(reg: ServiceWorkerRegistration): Prom
     const tags = await periodic.getTags();
     if (!tags.includes('ax-expiry')) await periodic.register('ax-expiry', { minInterval: 12 * 3600_000 });
   } catch {
-    // Permesso non concesso o funzione non disponibile: il controllo resta all'apertura dell'app.
   }
 }
 
@@ -74,7 +62,6 @@ export function setupPwa(onUpdate?: () => void): void {
     installed.value = true;
   });
 
-  // In sviluppo niente service worker: la cache mostrerebbe codice vecchio.
   if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
 
   const track = (reg: ServiceWorkerRegistration) => {
@@ -98,7 +85,6 @@ export function setupPwa(onUpdate?: () => void): void {
     .then((reg) => {
       track(reg);
       void registerPeriodicExpiryCheck(reg);
-      // Cerca aggiornamenti ogni tanto anche se l'app resta aperta a lungo.
       setInterval(() => void reg.update().catch(() => undefined), 6 * 3600_000);
     })
     .catch(() => undefined);

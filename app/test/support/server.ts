@@ -1,9 +1,3 @@
-/**
- * Avvia il server di signaling REALE (compilato da ../signaling-server) dentro il
- * processo di test, su una porta effimera. I test di integrazione non usano
- * simulazioni del server: se il protocollo diverge, falliscono.
- */
-
 const base = new URL('../../../signaling-server/dist/src/', import.meta.url);
 
 export interface RunningServer {
@@ -39,7 +33,6 @@ export async function startRealServer(overrides: Record<string, string> = {}): P
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Attende finché `predicate` è vera, o fallisce con un messaggio utile. */
 export async function waitUntil(predicate: () => boolean | Promise<boolean>, what: string, timeoutMs = 5000): Promise<void> {
   const start = Date.now();
   for (;;) {

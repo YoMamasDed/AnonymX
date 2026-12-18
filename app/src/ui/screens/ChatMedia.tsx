@@ -1,13 +1,3 @@
-/**
- * Allegati dentro la chat: foto, note vocali, video e file.
- *
- * Il contenuto sta cifrato nell'archivio del dispositivo; qui lo si decifra solo quando serve
- * (foto vicina allo schermo, riproduzione richiesta, «Salva»), lo si mostra con un URL `blob:` e
- * lo si revoca appena la bolla scompare. Un allegato in arrivo mostra solo ciò che è stato
- * ANNUNCIATO (tipo e dimensione) finché non viene scaricato: niente viene pescato a nostra insaputa
- * oltre alla soglia automatica che l'utente può spegnere.
- */
-
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { isRiskyFileName } from '../../domain/media';
@@ -17,8 +7,6 @@ import { formatBytes, formatClock } from '../format';
 import { Icon } from '../icons';
 import { MessageMeta } from '../parts';
 import { describeError, engine, notify, transferTick } from '../state';
-
-// ───────────────────────────── utilità ─────────────────────────────
 
 const EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -40,9 +28,7 @@ function saveName(media: MediaRef, ts: number): string {
   return `${kind}-${stamp}.${EXT[media.mime] ?? 'bin'}`;
 }
 
-/** Salva un allegato come file scaricato dal browser. */
 async function saveMedia(contactId: string, m: StoredMessage): Promise<void> {
-  // Una foto «una sola volta» non si salva: sparisce dopo la visualizzazione (per cortesia, non per forza).
   if (m.media?.once) return;
   try {
     const r = await engine().getMediaBlob(contactId, m.seq);
@@ -65,7 +51,6 @@ async function saveMedia(contactId: string, m: StoredMessage): Promise<void> {
   }
 }
 
-/** Vero quando l'elemento è (quasi) a schermo; resta vero poi, per non ricaricare. */
 function useNear(ref: { current: HTMLElement | null }): boolean {
   const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
   useEffect(() => {
@@ -86,7 +71,6 @@ function useNear(ref: { current: HTMLElement | null }): boolean {
   return near;
 }
 
-/** URL `blob:` del contenuto, creato solo se `enabled` e revocato quando non serve più. */
 function useBlobUrl(contactId: string, m: StoredMessage, enabled: boolean): string | null {
   const [url, setUrl] = useState<string | null>(null);
   const blobId = m.media?.blobId;
@@ -114,11 +98,8 @@ function useBlobUrl(contactId: string, m: StoredMessage, enabled: boolean): stri
   return url;
 }
 
-// ───────────────────────────── scaricamento ─────────────────────────────
-
-/** Stato di un allegato in arrivo: pulsante «Scarica», avanzamento, errore e «Riprova». */
 function Fetch({ contact, m, once = false, onReady }: { contact: Contact; m: StoredMessage; once?: boolean; onReady?: () => void }) {
-  void transferTick.value; // si ridisegna a ogni avanzamento
+ void transferTick.value;
   const media = m.media!;
   const e = engine();
   const info = e.mediaTransfer(media.blobId);
@@ -129,7 +110,6 @@ function Fetch({ contact, m, once = false, onReady }: { contact: Contact; m: Sto
       await e.fetchMedia(contact.id, m.seq);
       onReady?.();
     } catch (err) {
-      // Gli errori del trasferimento restano scritti nella bolla; gli altri (livello, offline…) si dicono con un avviso.
       if (!e.mediaError(media.blobId)) notify(describeError(err), 'error');
     }
   };
@@ -155,8 +135,6 @@ function Fetch({ contact, m, once = false, onReady }: { contact: Contact; m: Sto
     </div>
   );
 }
-
-// ───────────────────────────── i quattro tipi ─────────────────────────────
 
 function Lightbox({
   url,
@@ -224,12 +202,6 @@ function ImageBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
   );
 }
 
-/**
- * Foto «a visualizzazione singola»: il contenuto non si scarica né si vede da solo.
- * Si scarica solo toccando «Apri una sola volta» e, alla chiusura dell'anteprima, viene
- * cancellato da questo dispositivo (e, se ricevuta, anche da quello di chi l'ha inviata).
- * Non blocca gli screenshot né un client modificato: è una cortesia, non una protezione.
- */
 function OnceImageBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
   const media = m.media!;
   const ready = media.state === 'ready';
@@ -244,7 +216,6 @@ function OnceImageBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
     opened.current = false;
     void engine().consumeOnceMedia(contact.id, m.seq);
   };
-  // Se si lascia la chat con l'anteprima aperta, la foto si considera comunque vista.
   useEffect(
     () => () => {
       if (!opened.current) return;
@@ -433,7 +404,6 @@ function VideoBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
 function FileBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
   const media = m.media!;
   const ready = media.state === 'ready';
-  // L'avviso serve a chi RICEVE: chi invia sa cosa sta mandando (e sul fondo arancione non si leggerebbe).
   const risky = m.dir === 'in' && isRiskyFileName(media.name);
   return (
     <div class="file-wrap">
@@ -462,8 +432,6 @@ function FileBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
     </div>
   );
 }
-
-// ───────────────────────────── la bolla ─────────────────────────────
 
 export function MediaBubble({
   contact,

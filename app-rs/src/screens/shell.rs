@@ -1,7 +1,3 @@
-//! Guscio principale: due pannelli (elenco + contenuto) come nell'app TypeScript.
-//! In questa tappa l'elenco chat è vuoto e le sezioni non ancora portate lo
-//! dichiarano apertamente, senza finte funzionalità.
-
 use crate::dom::{div, p, span, El};
 use crate::icons::{icon, logo};
 use crate::screens::settings;

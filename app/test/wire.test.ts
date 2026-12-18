@@ -71,7 +71,6 @@ describe('REQ firmata', () => {
       expect(ok.value.name).toBe('Alice');
       expect(ok.value.bundle.ik).toEqual(fields.bundle.ik);
     }
-    // Inoltrata a Carol: la firma copre il fingerprint del destinatario, quindi non vale.
     const forwarded = parseRequestBody(alice.publicKey, carol.publicKey, body);
     expect(forwarded.ok).toBe(false);
   });
@@ -98,7 +97,6 @@ describe('REQ firmata', () => {
     expect(tamper({ kind: 'guest' })).toBe(false);
     expect(tamper({ rs: true })).toBe(false);
     expect(tamper({ id: newId16().text })).toBe(false);
-    // Il bundle: sostituire la chiave d'identità Signal con un'altra è l'attacco da escludere.
     const other = await makeBundle();
     expect(tamper({ b: bundleToJson(other) })).toBe(false);
     const swapped = { ...original.b, ik: bundleToJson(other).ik };
@@ -155,18 +153,18 @@ describe('ACC firmata', () => {
       expect(ok.value.signalIdentity).toEqual(ik);
       expect(ok.value.ciphertext).toEqual(ciphertext);
     }
-    expect(parseAcceptBody(mallory.publicKey, alice.publicKey, body).ok).toBe(false); // mittente sbagliato
-    expect(parseAcceptBody(bob.publicKey, mallory.publicKey, body).ok).toBe(false); // destinatario sbagliato
+ expect(parseAcceptBody(mallory.publicKey, alice.publicKey, body).ok).toBe(false);
+ expect(parseAcceptBody(bob.publicKey, mallory.publicKey, body).ok).toBe(false);
 
     const flip = (i: number) => {
       const b = body.slice();
       b[i]! ^= 1;
       return parseAcceptBody(bob.publicKey, alice.publicKey, b).ok;
     };
-    expect(flip(3)).toBe(false); // reqId
-    expect(flip(20)).toBe(false); // identità Signal
-    expect(flip(60)).toBe(false); // firma
-    expect(flip(body.length - 1)).toBe(false); // ciphertext
+ expect(flip(3)).toBe(false);
+ expect(flip(20)).toBe(false);
+ expect(flip(60)).toBe(false);
+ expect(flip(body.length - 1)).toBe(false);
     expect(parseAcceptBody(bob.publicKey, alice.publicKey, body.slice(0, 40)).ok).toBe(false);
   });
 });
@@ -207,7 +205,6 @@ describe('messaggi applicativi', () => {
   it('la visualizzazione singola vale solo per le foto ed è un booleano', () => {
     const p = (v: unknown) => parseAppMessage(utf8(JSON.stringify(v)));
     const base = { k: 'media', tid: mid, mime: 'video/mp4', size: 100, name: 'Video', sha: 'A'.repeat(43) };
-    // Un `once` su un video viene ignorato: non esiste una visualizzazione singola per i video.
     expect(p({ ...base, t: 'video', once: true })).toEqual({ ...base, t: 'video' });
     expect(p({ ...base, t: 'image', mime: 'image/png', name: 'Foto', once: 'sì' })).toBeNull();
     expect(p({ ...base, t: 'image', mime: 'image/png', name: 'Foto', once: true })).toMatchObject({ once: true });
@@ -230,7 +227,7 @@ describe('messaggi applicativi', () => {
     expect(p({ k: 'lvl', level: 'god' })).toBeNull();
     expect(p({ k: 'prof', name: 'x', bio: 'y', rev: -1 })).toBeNull();
     expect(p({ k: 'img', slot: 'cover', mime: 'image/png', data: 'QUJD', rev: 0 })).toBeNull();
-    expect(p({ k: 'img', slot: 'pfp', mime: 'image/svg+xml', data: 'QUJD', rev: 0 })).toBeNull(); // SVG può contenere script
+ expect(p({ k: 'img', slot: 'pfp', mime: 'image/svg+xml', data: 'QUJD', rev: 0 })).toBeNull();
     expect(p({ k: 'img', slot: 'pfp', mime: 'image/png', data: 'A'.repeat(50_000), rev: 0 })).toBeNull();
     expect(p({ k: 'wipe', op: 'drop', wid: 'x' })).toBeNull();
     expect(p({ k: 'wipe', op: 'req', wid: 'ha spazi' })).toBeNull();

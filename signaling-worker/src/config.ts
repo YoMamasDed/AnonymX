@@ -1,55 +1,31 @@
-/**
- * Configurazione del signaling server su Cloudflare Workers.
- *
- * Stesse variabili `ANONYMX_*` del server Node (vedi ../signaling-server/src/config.ts),
- * lette da `env` (wrangler.toml [vars] oppure secret). Le regole di produzione restano:
- * l'audience è OBBLIGATORIA e deve usare wss://; una configurazione incoerente solleva
- * un errore invece di degradare in silenzio.
- */
-
 import { normalizeAudience } from '../../signaling-server/src/protocol.js';
 
 export interface WorkerConfig {
-  /** Tetto rigido di dimensione per un singolo frame WebSocket (byte). */
   readonly maxFrameBytes: number;
-  /** Tetto rigido per il campo `payload` di un RELAY, dopo decodifica base64. */
   readonly maxPayloadBytes: number;
 
-  /** Secondi entro cui una connessione deve autenticarsi, poi viene chiusa. */
   readonly challengeTtlSec: number;
-  /** Secondi senza traffico dopo i quali la sessione viene chiusa. */
   readonly heartbeatTimeoutSec: number;
-  /** Intervallo di controllo dell'inattività. */
   readonly heartbeatIntervalSec: number;
 
-  /** Token bucket: capacità e ricarica per sessione autenticata. */
   readonly relayBurst: number;
   readonly relayRefillPerSec: number;
-  /** Token bucket: tentativi di AUTH per origine, prima dell'autenticazione. */
   readonly authBurst: number;
   readonly authRefillPerSec: number;
-  /** Connessioni simultanee consentite per origine di rete (per gli IPv6: per prefisso /64). */
   readonly maxConnectionsPerOrigin: number;
-  /** Tetto GLOBALE di connessioni simultanee (autenticate o no). */
   readonly maxConnections: number;
-  /** Token bucket GLOBALE sulle verifiche di AUTH (ciascuna costa una verifica Ed25519). */
   readonly authGlobalBurst: number;
   readonly authGlobalRefillPerSec: number;
-  /** Frame ammessi da una connessione PRIMA di autenticarsi: oltre, viene chiusa. */
   readonly maxPreAuthFrames: number;
 
-  /** Segreto condiviso con coturn (TURN REST API). Se assente, il server non emette credenziali TURN. */
   readonly turnSecret: string | null;
   readonly turnUris: readonly string[];
   readonly turnTtlSec: number;
 
-  /** Audience attesa nell'AUTH, es. "wss://anonymx-signaling.<sottodominio>.workers.dev". Obbligatoria. */
   readonly audience: string;
-  /** Se non vuoto, l'header Origin dell'upgrade WebSocket deve essere in elenco. */
   readonly allowedOrigins: readonly string[];
 }
 
-/** Binding e variabili disponibili nel Worker (vedi wrangler.toml). */
 export interface Env {
   SIGNALING: DurableObjectNamespace;
   ANONYMX_AUDIENCE?: string;

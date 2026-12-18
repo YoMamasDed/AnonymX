@@ -1,7 +1,3 @@
-//! Impostazioni: menu + sezioni. Funzionano davvero: Lingua (185 lingue),
-//! Aspetto (tema), Privacy (tenda e blocco automatico). Le sezioni che
-//! dipendono dal motore di messaggistica o dall'archivio completo lo dicono.
-
 use wasm_bindgen::JsValue;
 
 use crate::dom::{div, p, span, El};
@@ -141,8 +137,6 @@ fn format_date(ms: f64, lang: &str) -> String {
     String::from(d.to_locale_date_string(locale, &JsValue::UNDEFINED))
 }
 
-// ───────────────────────────── Profilo ─────────────────────────────
-
 fn profile_content(app: &App) -> Vec<El> {
     let Some(s) = &app.session else {
         return vec![];
@@ -187,8 +181,6 @@ fn not_ported_inner(title: &str, text: &str) -> El {
         ),
     )
 }
-
-// ───────────────────────────── Privacy ─────────────────────────────
 
 fn privacy_content(app: &App) -> Vec<El> {
     let guest = app.session.as_ref().map(|s| s.is_guest()).unwrap_or(false);
@@ -244,8 +236,6 @@ fn privacy_content(app: &App) -> Vec<El> {
     out
 }
 
-// ───────────────────────────── Sicurezza ─────────────────────────────
-
 fn security_content(_app: &App) -> Vec<El> {
     let li = |text: &str| El::new("li").text(text);
     vec![
@@ -268,8 +258,6 @@ fn security_content(_app: &App) -> Vec<El> {
         )),
     ]
 }
-
-// ───────────────────────────── Aspetto ─────────────────────────────
 
 fn color_field(label: &str, id: &str, value: &str) -> El {
     let input = El::new("input")
@@ -318,14 +306,12 @@ fn appearance_content(app: &App) -> Vec<El> {
     let contrast = theme::contrast_ratio(&draft.bg, &draft.text);
     let readable = contrast >= 3.0;
 
-    // ── Temi ──
     let mut grid = div("theme-grid");
     for t in theme::presets() {
         grid = grid.child(theme_card(&t, current.id == t.id && current.name == t.name));
     }
     let themes = card("Temi", "palette", vec![grid]);
 
-    // ── Personalizza ──
     let name_input = text_input(InputOpts {
         maxlength: Some(40),
         ..InputOpts::new("f-theme-name", "Nome del tema", &draft.name)
@@ -386,7 +372,6 @@ fn appearance_content(app: &App) -> Vec<El> {
     );
     let customize = card("Personalizza", "sliders", vec![div("form").kids(customize_children)]);
 
-    // ── Esporta e importa ──
     let json = theme::theme_json(current);
     let export_area = textarea("f-theme-export", "input textarea code", &json, 9, None, true);
     let import_placeholder = r##"{"name":"…","bg":"#000000","accent":"#FF6600","text":"#F2F2F2","radius":14,"fontScale":1,"density":"comfortable"}"##;
@@ -412,16 +397,12 @@ fn appearance_content(app: &App) -> Vec<El> {
     vec![themes, customize, transfer]
 }
 
-// ───────────────────────────── Plugin ─────────────────────────────
-
 fn plugins_content() -> Vec<El> {
     vec![not_ported_card(
         "Plugin",
         "L'host dei plugin (esecuzione in Worker isolato senza rete, filtri in entrata/uscita, installazione locale) è ancora nel frontend TypeScript. Qui non viene eseguito alcun codice di terze parti.",
     )]
 }
-
-// ───────────────────────────── Informazioni ─────────────────────────────
 
 const LIMITS_TEXT: [&str; 11] = [
     "Per consegnare i messaggi dovete essere entrambi online: il server non salva nulla. Se l'altro è offline il messaggio aspetta qui finché l'app resta aperta.",

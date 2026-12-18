@@ -12,8 +12,6 @@ import { applyTheme } from './ui/theme';
 
 applyTheme(theme.value);
 installPrivacyGuards();
-// Cancella gli archivi locali scaduti (autodistruzione per inattività): all'avvio, ogni ora
-// e ogni volta che l'app torna in primo piano (può essere rimasta aperta, bloccata, per giorni).
 const purge = () => void purgeExpiredAccounts().catch(() => undefined);
 purge();
 setInterval(purge, 3600_000);

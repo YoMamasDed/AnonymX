@@ -1,21 +1,5 @@
-/**
- * Rate limiting a token bucket, interamente in RAM.
- *
- * Due bucket distinti, con scopi diversi:
- *
- *  - per SESSIONE autenticata: limita il volume di RELAY. Chi sfora è già
- *    identificato da una chiave, quindi il costo del limite ricade su di lui.
- *
- *  - per ORIGINE prima dell'autenticazione: limita i tentativi di AUTH. Qui
- *    l'identificatore è per forza l'indirizzo di rete, il che è spiacevole
- *    rispetto alla policy zero-log — per questo il valore viene HASHATO e
- *    tenuto in RAM con TTL breve, mai loggato e mai scritto.
- */
-
 export interface BucketOptions {
-  /** Token disponibili a bucket pieno. */
   capacity: number;
-  /** Token restituiti al secondo. */
   refillPerSec: number;
 }
 
@@ -43,14 +27,6 @@ class Bucket {
     return true;
   }
 
-  /**
-   * Un bucket che, tenuto conto della ricarica maturata, risulterebbe pieno e
-   * non viene toccato da un po', non porta più informazione: si può liberare.
-   *
-   * Il calcolo DEVE tenere conto della ricarica maturata dall'ultimo accesso,
-   * altrimenti un bucket parzialmente consumato non verrebbe mai considerato
-   * pieno e resterebbe in mappa per sempre.
-   */
   isIdleAndFull(nowMs: number, idleMs: number): boolean {
     const idleTime = nowMs - this.lastRefillMs;
     if (idleTime <= idleMs) return false;
@@ -58,17 +34,11 @@ class Bucket {
     return refilled >= this.capacity;
   }
 
-  /**
-   * Inattivo da così tanto che tenerlo in memoria costa più di quanto protegga.
-   * Rete di sicurezza per configurazioni con `refillPerSec` a zero, dove il
-   * bucket non tornerebbe mai pieno e la mappa crescerebbe senza limite.
-   */
   isStale(nowMs: number, hardIdleMs: number): boolean {
     return nowMs - this.lastRefillMs > hardIdleMs;
   }
 }
 
-/** Limiter mono-bucket, per una singola sessione. */
 export class SessionLimiter {
   private readonly bucket: Bucket;
 
@@ -81,12 +51,6 @@ export class SessionLimiter {
   }
 }
 
-/**
- * Limiter a chiave, per le connessioni non ancora autenticate.
- *
- * La chiave viene passata già hashata dal chiamante (vedi server.ts): questa
- * classe non deve mai vedere un indirizzo IP in chiaro.
- */
 export class KeyedLimiter {
   private readonly buckets = new Map<string, Bucket>();
   private readonly idleMs: number;
@@ -110,7 +74,6 @@ export class KeyedLimiter {
     return bucket.take(nowMs);
   }
 
-  /** Da chiamare periodicamente: senza, la mappa cresce senza limite. */
   sweep(nowMs: number = Date.now()): number {
     let removed = 0;
     for (const [key, bucket] of this.buckets) {

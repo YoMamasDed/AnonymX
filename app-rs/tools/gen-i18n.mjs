@@ -1,7 +1,3 @@
-/**
- * Genera src/i18n_data.rs dal file TypeScript ../app/src/ui/i18n.ts.
- * Uso: node tools/gen-i18n.mjs
- */
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,7 +21,6 @@ const { WORLD_LANGUAGES, FEATURED_LANGUAGE_CODES, IT, EN, PARTIAL_DICTS } = sand
 const RTL_BASES = new Set(['ar', 'dv', 'fa', 'he', 'iw', 'ku', 'ps', 'sd', 'ug', 'ur', 'yi']);
 const rtlOf = (c) => RTL_BASES.has(c.toLowerCase().split('-')[0]);
 
-/** Stringa letterale Rust valida */
 function rs(s) {
   return JSON.stringify(String(s)).replace(/\\u([0-9a-fA-F]{4})/g, '\\u{$1}');
 }

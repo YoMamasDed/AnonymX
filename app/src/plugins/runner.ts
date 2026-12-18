@@ -1,16 +1,7 @@
-/**
- * Chi parla con il Worker dei plugin dal lato dell'app.
- *
- * Compiti: spedire i moduli e le richieste, FERMARE il Worker se un plugin supera il tempo concesso
- * (un modulo in un ciclo infinito non si può interrompere dall'interno), e ricrearlo al bisogno
- * ricaricando i moduli. Le richieste vanno una alla volta: un solo Worker, una sola esecuzione.
- */
-
 import type { Bytes } from '../core/bytes';
 import type { FromWorker } from './worker-core';
 import { PLUGIN_LIMITS, PluginError, type PluginHook } from './types';
 
-/** Ciò che serve di un Worker: lo stesso in un browser e (nei test) in Node. */
 export interface WorkerLike {
   postMessage(message: unknown, transfer?: Transferable[]): void;
   terminate(): void;
@@ -20,9 +11,7 @@ export interface WorkerLike {
 export type WorkerFactory = () => WorkerLike;
 
 export interface PluginRunner {
-  /** Verifica e carica un modulo (lo compila nel Worker). Rifiuta con `PluginError` se non va bene. */
   load(id: string, wasm: Uint8Array): Promise<{ inputCap: number; outputCap: number }>;
-  /** Esegue un plugin già caricato. `null` = il plugin lascia il testo com'è. */
   run(id: string, hook: PluginHook, text: string): Promise<string | null>;
   unload(id: string): void;
   dispose(): void;
@@ -45,7 +34,6 @@ export class WorkerRunner implements PluginRunner {
   private worker: WorkerLike | null = null;
   private rid = 0;
   private readonly pending = new Map<number, Pending>();
-  /** Copia dei moduli, per ricaricarli quando il Worker viene ricreato. */
   private readonly known = new Map<string, Bytes>();
   private readonly loadedInWorker = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
@@ -91,8 +79,6 @@ export class WorkerRunner implements PluginRunner {
     this.kill(new PluginError('unavailable', UNAVAILABLE));
   }
 
-  // ───────────── interno ─────────────
-
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
     if (this.disposed) return Promise.reject(new PluginError('unavailable', UNAVAILABLE));
     const result = this.chain.then(job);
@@ -103,7 +89,6 @@ export class WorkerRunner implements PluginRunner {
   private async sendLoad(id: string): Promise<{ inputCap: number; outputCap: number }> {
     const bytes = this.known.get(id);
     if (!bytes) throw new PluginError('unavailable', 'Il plugin non è installato.');
-    // Una copia da trasferire: l'originale resta qui per un eventuale riavvio del Worker.
     const transfer = new Uint8Array(bytes).buffer;
     const reply = await this.call({ t: 'load', id, wasm: transfer }, this.budgets.loadMs, [transfer]);
     if (reply.t === 'loaded') {
@@ -128,7 +113,6 @@ export class WorkerRunner implements PluginRunner {
     return worker;
   }
 
-  /** Ferma il Worker e fa fallire tutto ciò che era in corso. */
   private kill(reason: PluginError): void {
     const worker = this.worker;
     this.worker = null;
@@ -136,7 +120,6 @@ export class WorkerRunner implements PluginRunner {
     try {
       worker?.terminate();
     } catch {
-      // già fermo
     }
     const waiting = [...this.pending.values()];
     this.pending.clear();
@@ -181,7 +164,6 @@ function fromReply(reply: FromWorker): PluginError {
   return new PluginError('crashed', 'Risposta inattesa dal Worker dei plugin.');
 }
 
-/** La fabbrica del Worker vero. `null` se il browser non ha Worker o WebAssembly. */
 export function browserWorkerFactory(): WorkerFactory | null {
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return null;
   return () => new Worker(new URL('plugin-worker.js', document.baseURI), { name: 'anonymx-plugins' }) as unknown as WorkerLike;

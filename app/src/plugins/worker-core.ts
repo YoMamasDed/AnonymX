@@ -1,10 +1,3 @@
-/**
- * Il cuore del Worker dei plugin, senza dipendere dall'ambiente: riceve messaggi, usa il recinto
- * (sandbox.ts) e risponde. `worker/worker.ts` lo collega al browser; i test lo collegano a Node.
- *
- * Questo file NON deve mai nominare rete, DOM o storage: c'è un test che lo verifica sul sorgente.
- */
-
 import { compilePlugin, runPlugin, type CompiledPlugin } from './sandbox';
 import { PLUGIN_HOOKS, PluginError, type PluginErrorCode, type PluginHook } from './types';
 
@@ -18,7 +11,6 @@ export type FromWorker =
   | { t: 'result'; rid: number; text: string | null }
   | { t: 'error'; rid: number; code: PluginErrorCode; message: string };
 
-/** Quanti moduli può tenere compilati (l'app ne ammette al massimo 8). */
 const MAX_LOADED = 16;
 
 const isRid = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -37,7 +29,6 @@ export function createWorkerCore(post: (message: FromWorker) => void): WorkerCor
       t: 'error',
       rid,
       code: known ? e.code : 'crashed',
-      // Mai dettagli interni di un errore imprevisto: potrebbero contenere pezzi del testo.
       message: known ? e.message : 'Errore interno del plugin.',
     });
   };

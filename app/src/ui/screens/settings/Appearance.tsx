@@ -23,7 +23,6 @@ export function AppearanceSettings() {
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
-  // Se il tema cambia dall'esterno (preset, importazione) la bozza lo segue.
   useEffect(() => setDraft(current), [current]);
 
   const contrast = contrastRatio(draft.bg, draft.text);

@@ -1,6 +1,3 @@
-//! Traduzioni: 185 lingue del mondo, dizionari EN/IT completi e dizionari
-//! parziali. Fallback: lingua corrente → dizionario parziale → inglese.
-
 use web_sys::Document;
 
 use crate::i18n_data::{Lang, EN, FEATURED_LANGUAGE_CODES, IT, PARTIAL_DICTS, WORLD_LANGUAGES};
@@ -9,7 +6,6 @@ fn base_of(code: &str) -> String {
     code.trim().to_lowercase().split('-').next().unwrap_or("en").to_string()
 }
 
-/// Cerca una lingua per codice (esatto, poi per base linguistica); fallback: inglese.
 pub fn find_language(code: &str) -> &'static Lang {
     let c = code.trim().to_lowercase();
     if let Some(l) = WORLD_LANGUAGES.iter().find(|l| l.code.to_lowercase() == c) {
@@ -47,7 +43,6 @@ pub fn translate(code: &str, key: &str) -> &'static str {
     lookup(EN, key).unwrap_or("")
 }
 
-/// Aggiorna `<html lang dir>` della pagina.
 pub fn apply_document_language(doc: &Document, code: &str) {
     let effective = if code.trim().is_empty() { "en" } else { code.trim() };
     let lang = find_language(effective);
@@ -64,7 +59,6 @@ pub fn featured_languages() -> Vec<&'static Lang> {
         .collect()
 }
 
-/// Filtra le lingue per nome nativo, nome inglese o codice.
 pub fn filter_languages(query: &str) -> Vec<&'static Lang> {
     let q = query.trim().to_lowercase();
     WORLD_LANGUAGES

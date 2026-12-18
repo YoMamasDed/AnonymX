@@ -1,8 +1,3 @@
-/**
- * Il Caddyfile ripete (come intestazioni HTTP) le due CSP definite in csp.ts. Se divergono, l'app pubblicata ha regole
- * diverse da quelle provate in sviluppo e nei test E2E: peggio, il Worker dei plugin potrebbe perdere `connect-src 'none'`.
- */
-
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -16,10 +11,8 @@ const withoutComments = caddyfile
   .filter((l) => !l.trim().startsWith('#'))
   .join('\n');
 
-/** Il contenuto di ogni `header Content-Security-Policy "..."`, nell'ordine in cui compare. */
 const cspHeaders = [...withoutComments.matchAll(/header Content-Security-Policy "([^"]+)"/g)].map((m) => m[1]!);
 
-/** Il blocco `handle <matcher> { ... }` (parentesi graffe bilanciate). */
 function handleBlock(matcher: string): string {
   const start = withoutComments.indexOf(`handle ${matcher} {`);
   if (start < 0) throw new Error(`handle ${matcher} non trovato`);
@@ -45,7 +38,6 @@ describe('deploy/Caddyfile e app/csp.ts', () => {
   it('ci sono esattamente due CSP, ciascuna su un percorso diverso (due intestazioni sullo stesso file si sommano restringendosi)', () => {
     expect(cspHeaders).toHaveLength(2);
     expect(handleBlock('/ws')).not.toContain('Content-Security-Policy');
-    // Il blocco generale non serve il file del Worker: ci pensa il blocco dedicato, prima nell'ordine.
     expect(withoutComments.indexOf(`handle /${PLUGIN_WORKER_FILE}`)).toBeLessThan(withoutComments.lastIndexOf('handle {'));
   });
 

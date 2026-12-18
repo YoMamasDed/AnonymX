@@ -1,5 +1,3 @@
-/** Pezzi di interfaccia condivisi da più schermate. */
-
 import type { ComponentChildren } from 'preact';
 
 import { LEVEL_LABEL, type Contact, type Level, type MessageStatus, type StoredMessage } from '../domain/types';
@@ -17,7 +15,6 @@ export const MESSAGE_STATUS: Record<MessageStatus, { icon: IconName; label: stri
   failed: { icon: 'alert', label: 'Non consegnato' },
 };
 
-/** Orario e stato di consegna in fondo a una bolla. */
 export function MessageMeta({ m, children }: { m: Pick<StoredMessage, 'ts' | 'dir' | 'status'>; children?: ComponentChildren }) {
   const st = m.dir === 'out' && m.status ? MESSAGE_STATUS[m.status] : null;
   return (

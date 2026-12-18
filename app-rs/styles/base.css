@@ -1,9 +1,3 @@
-/*
- * AnonymX — stile di base.
- * I colori NON sono qui: arrivano dal tema (variabili CSS impostate da `applyTheme`).
- * I valori sotto sono solo il ripiego prima che il tema venga applicato (Nero Deep + Cyber Orange).
- */
-
 :root {
   --bg: #000000;
   --surface: #0d0d0d;

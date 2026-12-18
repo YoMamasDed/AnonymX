@@ -1,5 +1,3 @@
-/** Formattazione di date, orari e identificativi per l'interfaccia. */
-
 let activeLocale = 'it-IT';
 let timeFmt = new Intl.DateTimeFormat(activeLocale, { hour: '2-digit', minute: '2-digit' });
 let dateFmt = new Intl.DateTimeFormat(activeLocale, { day: 'numeric', month: 'short' });
@@ -16,7 +14,6 @@ export function setFormatLocale(code: string | null): void {
     weekdayFmt = new Intl.DateTimeFormat(next, { weekday: 'long' });
     activeLocale = next;
   } catch {
-    // Fallback silenzioso se il tag lingua non è riconosciuto da Intl
   }
 }
 
@@ -32,7 +29,6 @@ export function formatTime(ts: number): string {
   return timeFmt.format(ts);
 }
 
-/** Etichetta del separatore di giorno nella chat. */
 export function dayLabel(ts: number, now = Date.now()): string {
   const diff = Math.round((startOfDay(now) - startOfDay(ts)) / DAY);
   if (diff <= 0) return 'Oggi';
@@ -41,7 +37,6 @@ export function dayLabel(ts: number, now = Date.now()): string {
   return new Date(ts).getFullYear() === new Date(now).getFullYear() ? dateFmt.format(ts) : dateYearFmt.format(ts);
 }
 
-/** Etichetta breve per l'elenco delle chat. */
 export function listTime(ts: number, now = Date.now()): string {
   const diff = Math.round((startOfDay(now) - startOfDay(ts)) / DAY);
   if (diff <= 0) return formatTime(ts);
@@ -54,7 +49,6 @@ export function sameDay(a: number, b: number): boolean {
   return startOfDay(a) === startOfDay(b);
 }
 
-/** "Tra 3 giorni", "2 ore fa": per scadenze e attese. */
 export function relative(ts: number, now = Date.now()): string {
   const s = Math.round((ts - now) / 1000);
   const abs = Math.abs(s);
@@ -65,12 +59,10 @@ export function relative(ts: number, now = Date.now()): string {
   return s >= 0 ? `tra ${text}` : `${text} fa`;
 }
 
-/** Spezza una stringa in gruppi per leggerla/dettarla meglio. */
 export function groups(text: string, size = 4, sep = ' '): string {
   return (text.match(new RegExp(`.{1,${size}}`, 'g')) ?? [text]).join(sep);
 }
 
-/** Una porzione breve e stabile del fingerprint, per distinguere due "Mario". */
 export function shortFp(fingerprint: string): string {
   return fingerprint.slice(0, 6);
 }
@@ -79,7 +71,6 @@ export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
-/** "230 KB", "3,4 MB": dimensioni di allegati, in decimale come le mostrano i telefoni. */
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '';
   if (n < 1000) return `${Math.round(n)} B`;
@@ -89,7 +80,6 @@ export function formatBytes(n: number): string {
   return `${mb < 10 ? mb.toFixed(1).replace('.', ',') : Math.round(mb)} MB`;
 }
 
-/** "0:07", "12:03": durata di una nota vocale o di una chiamata. */
 export function formatClock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);

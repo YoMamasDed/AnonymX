@@ -1,13 +1,3 @@
-/**
- * Prova di `net/rtc.ts` in un Chromium vero, con un server TURN vero (coturn) su loopback.
- *
- *   node e2e/rtc.mjs
- *
- * Verifica: trasferimento di dati (contropressione, integrità), chiamata audio (byte che
- * passano davvero, microfono rilasciato, muto), e soprattutto che con la policy «relay» il
- * collegamento passi SOLO dal relay TURN. Serve `turnserver` installato.
- */
-
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -55,7 +45,6 @@ async function main() {
   const browser = await launch([
     '--use-fake-ui-for-media-stream',
     '--use-fake-device-for-media-stream',
-    // Solo per la prova: sulla stessa macchina gli indirizzi diretti non passino da mDNS.
     '--disable-features=WebRtcHideLocalIpsWithMdns',
   ]);
   const problems = [];
@@ -80,7 +69,6 @@ async function main() {
       window.__streams.length = 0;
     });
 
-    // ── 1. Trasferimento dati attraverso il relay (policy «relay») ──
     await reset();
     const t = await page.evaluate((cfg) => window.__h.transfer(cfg, 3 * 1024 * 1024 + 123), relay());
     console.log('   trasferimento relay:', JSON.stringify({ gatherMs: Math.round(t.gatherMs), transferMs: Math.round(t.transferMs), sdpChars: t.sdpChars, pair: t.pair }));
@@ -91,7 +79,6 @@ async function main() {
     check('relay/dati: il browser ha ricevuto iceTransportPolicy=relay', t.policies.length === 2 && t.policies.every((p) => p === 'relay'), t.policies.join(','));
     check('relay/dati: la coppia scelta è relay↔relay', t.pair?.local === 'relay' && t.pair?.remote === 'relay', JSON.stringify(t.pair));
 
-    // ── 2. Chiamata audio attraverso il relay ──
     await reset();
     const c = await page.evaluate((cfg) => window.__h.call(cfg, 2500), relay());
     console.log('   chiamata relay:', JSON.stringify({ inbound: c.inbound, outbound: c.outbound, pair: c.pair }));
@@ -104,21 +91,18 @@ async function main() {
     check('relay/audio: chiudendo il microfono viene rilasciato (tracce terminate)', c.micReleased);
     check('relay/audio: il gestore onClosed scatta alla chiusura', c.closedA);
 
-    // ── 3. Collegamento diretto (policy «all»), come tra Amici Fidati ──
     await reset();
     const direct = await page.evaluate(() => window.__h.transfer({ policy: 'all', servers: [] }, 1024 * 1024));
     console.log('   trasferimento diretto:', JSON.stringify({ gatherMs: Math.round(direct.gatherMs), transferMs: Math.round(direct.transferMs), types: direct.offerTypes, pair: direct.pair }));
     check('diretto/dati: contenuto identico', direct.same);
     check('diretto/dati: candidati non relay (host)', direct.offerTypes.length > 0 && direct.offerTypes.every((x) => x === 'host'), direct.offerTypes.join(','));
 
-    // ── 4. Errori del microfono → frasi chiare ──
     const mic = await page.evaluate(() => window.__h.micDenied());
     check('microfono: permesso negato → frase sul permesso', /permesso/.test(mic.NotAllowedError), mic.NotAllowedError);
     check('microfono: assente → frase sul dispositivo', /nessun microfono/i.test(mic.NotFoundError), mic.NotFoundError);
     check('microfono: occupato → frase sull\'uso da parte di altre app', /occupato/.test(mic.NotReadableError), mic.NotReadableError);
     check('microfono: errore sconosciuto → frase generica, senza dettagli tecnici', /Impossibile usare il microfono/.test(mic.SomethingElse), mic.SomethingElse);
 
-    // ── 5. Sessione che non trova mai l'altro capo ──
     const never = await page.evaluate(() => window.__h.neverAnswered());
     check('timeout: il collegamento non riuscito fallisce nei tempi', never.error === 'timeout del collegamento' && never.waited < 2500, JSON.stringify(never));
     check('timeout: chiudere la sessione avvisa chi ascolta', never.closedBy === 'chiusa', JSON.stringify(never));

@@ -46,7 +46,6 @@ describe('cancellazione reciproca della chat', () => {
     await alice.m.requestWipe(bob.m.fingerprint);
     await waitUntil(() => bob.m.getContact(alice.m.fingerprint)?.pendingWipe?.initiator === 'them', 'richiesta arrivata a Bob');
     expect(bob.events.some((e) => e.type === 'notice' && /cancellare la chat/.test(e.text))).toBe(true);
-    // Finché Bob non conferma, nessuno cancella nulla.
     expect(await dump(alice, bob.m.fingerprint)).toContain('segreto di Bob 2');
     expect(await dump(bob, alice.m.fingerprint)).toContain('segreto di Alice 2');
     expect(alice.m.getContact(bob.m.fingerprint)!.pendingWipe?.initiator).toBe('me');
@@ -65,7 +64,6 @@ describe('cancellazione reciproca della chat', () => {
       expect(p.m.getContact(other.m.fingerprint)!.unread).toBe(0);
     }
 
-    // Il contatto e la sessione cifrata non sono stati toccati.
     await alice.m.sendText(bob.m.fingerprint, 'si riparte');
     await bob.m.sendText(alice.m.fingerprint, 'eccomi');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).includes('si riparte'), 'dopo la cancellazione');
@@ -98,7 +96,6 @@ describe('cancellazione reciproca della chat', () => {
 
   it('nessuno può cancellare la chat dell\'altro senza consenso', async () => {
     const { alice, bob } = await chatting();
-    // Bob (modificato) manda una "conferma" che Alice non ha mai chiesto, e una con identificativo sbagliato.
     await forgeSend(bob, alice.m.fingerprint, { k: 'wipe', op: 'ack', wid: 'abcdefgh12345678' });
     await alice.m.requestWipe(bob.m.fingerprint);
     await waitUntil(() => bob.m.getContact(alice.m.fingerprint)?.pendingWipe?.initiator === 'them', 'richiesta a Bob');
@@ -107,7 +104,6 @@ describe('cancellazione reciproca della chat', () => {
     expect(await dump(alice, bob.m.fingerprint)).toContain('segreto di Bob 2');
     expect(alice.m.getContact(bob.m.fingerprint)!.pendingWipe?.initiator).toBe('me');
 
-    // E non si può rispondere a una richiesta che non c'è.
     await expect(alice.m.respondWipe(bob.m.fingerprint, true)).rejects.toBeInstanceOf(UserError);
   });
 
@@ -118,9 +114,8 @@ describe('cancellazione reciproca della chat', () => {
     await alice.m.requestWipe(bob.m.fingerprint);
     await expect(alice.m.requestWipe(bob.m.fingerprint)).rejects.toThrow(/già in corso/);
     clock.advance(61_000);
-    await alice.m.requestWipe(bob.m.fingerprint); // ammessa
+ await alice.m.requestWipe(bob.m.fingerprint);
 
-    // Bob torna e riceve (la seconda) richiesta; può confermare normalmente.
     const bob2 = await restartPeer(server, bob);
     peers.push(bob2);
     for (let i = 0; i < 20 && bob2.m.getContact(alice.m.fingerprint)?.pendingWipe?.initiator !== 'them'; i++) {

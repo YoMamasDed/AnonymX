@@ -1,12 +1,3 @@
-// Caricatore dell'app Rust/WASM.
-//
-// È un modulo ES esterno (servito da questa stessa origine) invece dello
-// script inline che Trunk inietterebbe di default: la CSP dell'app vieta
-// qualunque script inline e consente solo 'self' + 'wasm-unsafe-eval'.
-//
-// I nomi dei file non hanno hash (filehash = false in Trunk.toml), così questo
-// file resta fisso e non va rigenerato a ogni build.
-
 import init from '/anonymx-app.js';
 
 try {

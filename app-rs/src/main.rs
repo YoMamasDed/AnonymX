@@ -1,17 +1,3 @@
-//! AnonymX — riscrittura del frontend in Rust/WASM (primo traguardo).
-//!
-//! Architettura: stato unico in `App` (thread-local), azioni per delega
-//! (`data-action` / `data-value`) e ricostruzione dell'albero DOM a ogni
-//! cambiamento, con ripristino del focus e della posizione del cursore.
-//!
-//! In questa tappa funzionano davvero: scelta lingua (185 lingue del mondo,
-//! default inglese), disclaimer, creazione/accesso a un archivio locale
-//! cifrato con Argon2id + AES-256-GCM, modalità ospite, tema (preset,
-//! personalizzazione, import/export), tenda di privacy, blocco automatico,
-//! impostazioni lingua. La messaggistica (rete Signal/WebRTC, gruppi, plugin,
-//! terminale chiuso) resta nel vecchio frontend TypeScript e va portata nelle
-//! tappe successive: l'interfaccia lo dice esplicitamente.
-
 mod dom;
 mod i18n;
 mod i18n_data;
@@ -33,8 +19,6 @@ use dom::{doc, win, El};
 use store::now_ms;
 use theme::Theme;
 use vault::{AccountData, VaultError};
-
-// ───────────────────────────── Tipi di stato ─────────────────────────────
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
@@ -172,7 +156,6 @@ impl Session {
             SessionKind::Guest { .. } => None,
         }
     }
-    /// Identificativo locale usato solo per disegnare l'avatar (non è un'identità di rete).
     pub fn local_seed(&self) -> String {
         match &self.kind {
             SessionKind::Standard { username } => format!("std:{username}"),
@@ -226,7 +209,6 @@ pub struct SettingsUi {
 }
 
 pub struct App {
-    // Preferenze del dispositivo (localStorage)
     pub lang: Option<String>,
     pub ack: bool,
     pub theme: Theme,
@@ -236,13 +218,11 @@ pub struct App {
     pub server: String,
     pub remembered_user: String,
 
-    // Onboarding
     pub picker_open: bool,
     pub picker_selected: String,
     pub picker_query: String,
     pub disclaimer_understood: bool,
 
-    // Accesso
     pub auth_tab: AuthTab,
     pub login: LoginState,
     pub create: CreateState,
@@ -251,24 +231,17 @@ pub struct App {
     pub auth_error: Option<String>,
     pub guest_error: Option<String>,
     pub guest_token_notice: Option<String>,
-    /// Vero mentre Argon2id sta per partire: il calcolo blocca il thread grafico,
-    /// quindi il render dell'avviso "un attimo…" viene prima lasciato dipingere.
     pub auth_busy: bool,
 
-    // Sessione e navigazione
     pub session: Option<Session>,
     pub route: Route,
     pub confirm: Option<Confirm>,
 
-    // Impostazioni
     pub settings: SettingsUi,
 
-    // Avvisi
     pub toasts: Vec<Toast>,
     next_toast: u32,
 }
-
-// ───────────────────────────── Avvio e render ─────────────────────────────
 
 thread_local! {
     static APP: RefCell<App> = RefCell::new(App::new());
@@ -358,12 +331,11 @@ pub fn start() -> Result<(), JsValue> {
 
     let d = doc();
 
-    // Click (delega tramite [data-action])
     let on_click = Closure::<dyn FnMut(MouseEvent)>::new(move |e: MouseEvent| {
         let Some(target) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
         let Ok(Some(el)) = target.closest("[data-action]") else { return };
         if el.tag_name() == "FORM" {
-            return; // gestito da on_submit
+ return;
         }
         let action = el.get_attribute("data-action").unwrap_or_default();
         let value = el.get_attribute("data-value").unwrap_or_default();
@@ -372,7 +344,6 @@ pub fn start() -> Result<(), JsValue> {
     d.add_event_listener_with_callback("click", on_click.as_ref().unchecked_ref())?;
     on_click.forget();
 
-    // Input (testo, ricerca, range, colori)
     let on_input = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
         let Some(target) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
         let id = target.get_attribute("id").unwrap_or_default();
@@ -385,7 +356,6 @@ pub fn start() -> Result<(), JsValue> {
     d.add_event_listener_with_callback("input", on_input.as_ref().unchecked_ref())?;
     on_input.forget();
 
-    // Invio moduli (login, creazione account)
     let on_submit = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
         e.prevent_default();
         let Some(target) = e.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
@@ -395,7 +365,6 @@ pub fn start() -> Result<(), JsValue> {
     d.add_event_listener_with_callback("submit", on_submit.as_ref().unchecked_ref())?;
     on_submit.forget();
 
-    // Tastiera: Esc chiude il selettore lingua / i modali
     let on_key = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
         if e.key() == "Escape" {
             handle_action("escape", "");
@@ -404,7 +373,6 @@ pub fn start() -> Result<(), JsValue> {
     d.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref())?;
     on_key.forget();
 
-    // Tenda di privacy e blocco automatico
     let last_hidden: Rc<Cell<f64>> = Rc::new(Cell::new(0.0));
 
     let on_blur = Closure::<dyn FnMut(web_sys::FocusEvent)>::new(move |_e: web_sys::FocusEvent| {
@@ -450,7 +418,6 @@ pub fn start() -> Result<(), JsValue> {
     d.add_event_listener_with_callback("visibilitychange", on_visibility.as_ref().unchecked_ref())?;
     on_visibility.forget();
 
-    // Cambio manuale dell'hash (tasto indietro/avanti)
     let on_hash = Closure::<dyn FnMut(web_sys::Event)>::new(move |_e: web_sys::Event| {
         let hash = win().location().hash().unwrap_or_default();
         mutate(|app| {
@@ -466,8 +433,6 @@ pub fn start() -> Result<(), JsValue> {
     Ok(())
 }
 
-// ───────────────────────────── Azioni ─────────────────────────────
-
 fn handle_action(action: &str, value: &str) {
     let v = value.to_string();
     match action {
@@ -480,7 +445,6 @@ fn handle_action(action: &str, value: &str) {
             }
         }),
 
-        // Lingua
         "lang-pick" => mutate(move |app| app.picker_selected = v),
         "lang-continue" => mutate(|app| {
             let code = app.picker_selected.clone();
@@ -502,7 +466,6 @@ fn handle_action(action: &str, value: &str) {
             app.toast(format!("{} ({})", chosen.native, chosen.english), "ok");
         }),
 
-        // Disclaimer
         "disclaimer-toggle" => mutate(|app| app.disclaimer_understood = !app.disclaimer_understood),
         "disclaimer-accept" => mutate(|app| {
             if app.disclaimer_understood {
@@ -511,7 +474,6 @@ fn handle_action(action: &str, value: &str) {
             }
         }),
 
-        // Accesso
         "auth-tab" => mutate(move |app| {
             app.auth_tab = match v.as_str() {
                 "create" => AuthTab::Create,
@@ -552,7 +514,6 @@ fn handle_action(action: &str, value: &str) {
         }
         "guest-token-close" => mutate(|app| app.guest_token_notice = None),
 
-        // Navigazione
         "nav" => mutate(move |app| {
             let r = match v.as_str() {
                 "" | "/" | "chats" => Route::Chats,
@@ -568,7 +529,6 @@ fn handle_action(action: &str, value: &str) {
             app.navigate(r, false);
         }),
 
-        // Uscita / conferme
         "logout" => mutate(|app| app.ask_logout()),
         "confirm-yes" => mutate(|app| {
             let c = app.confirm.take();
@@ -585,7 +545,6 @@ fn handle_action(action: &str, value: &str) {
             mutate(move |app| app.toasts.retain(|t| t.id != id));
         }
 
-        // Tema
         "theme-preset" => mutate(move |app| {
             if let Some(p) = theme::presets().into_iter().find(|p| p.id == v) {
                 app.set_theme(p.clone());
@@ -621,7 +580,6 @@ fn handle_action(action: &str, value: &str) {
             copy_text_async(json, "Tema copiato.", "Impossibile copiare.");
         }
 
-        // Privacy (preferenze del dispositivo)
         "curtain-mode" => mutate(move |app| {
             if let Some(m) = CurtainMode::parse(&v) {
                 app.curtain_mode = m;
@@ -643,9 +601,6 @@ fn handle_action(action: &str, value: &str) {
     }
 }
 
-/// Argon2id (64 MiB, 3 passaggi) gira sul thread grafico e lo tiene occupato per qualche istante:
-/// prima mostriamo lo stato "in corso" e disabilitiamo il pulsante, poi lasciamo dipingere il
-/// browser (setTimeout) e solo dopo eseguiamo lo sblocco o la creazione dell'archivio.
 fn start_busy_auth(login: bool) {
     if with_app(|app| app.auth_busy) {
         return;
@@ -725,8 +680,6 @@ fn handle_input(id: &str, value: &str) {
     }
 }
 
-// ───────────────────────────── Logica di App ─────────────────────────────
-
 pub fn default_server_url() -> String {
     let loc = win().location();
     let proto = loc.protocol().unwrap_or_else(|_| "http:".into());
@@ -734,7 +687,6 @@ pub fn default_server_url() -> String {
     format!("{}//{host}/ws", if proto == "https:" { "wss:" } else { "ws:" })
 }
 
-/// Controllo dell'indirizzo del server di segnalazione (ws:// solo in locale, wss:// altrove).
 pub fn server_url_problem(url: &str) -> Option<String> {
     let u = url.trim();
     if u.is_empty() || u.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -763,7 +715,6 @@ pub fn server_url_problem(url: &str) -> Option<String> {
     None
 }
 
-/// Regole di nome utente e password (identiche all'app TypeScript).
 pub fn credential_problems(username: &str, password: &str) -> Vec<&'static str> {
     let mut problems = Vec::new();
     let u = username.trim();
@@ -805,7 +756,6 @@ fn generate_guest_token() -> String {
     token
 }
 
-/// Accetta il token come l'utente lo incolla: con spazi, a capo o trattini di formattazione.
 pub fn normalize_guest_token(input: &str) -> Option<String> {
     let cleaned: String = input.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
     if cleaned.len() == GUEST_TOKEN_LEN && cleaned.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -815,7 +765,6 @@ pub fn normalize_guest_token(input: &str) -> Option<String> {
     }
 }
 
-/// Gruppi da 5 separati da trattini: più facile da trascrivere.
 pub fn format_guest_token(token: &str) -> String {
     let chars: Vec<char> = token.chars().collect();
     chars.chunks(5).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
@@ -880,8 +829,6 @@ impl App {
         }
     }
 
-    // ── Lingua e tema ──
-
     pub fn t(&self, key: &str) -> &'static str {
         i18n::translate(self.lang.as_deref().unwrap_or("en"), key)
     }
@@ -900,7 +847,6 @@ impl App {
         self.theme = t;
     }
 
-    /// Modifica la bozza del tema personalizzato (stessa semantica di Appearance.tsx).
     pub fn draft_edit(&mut self, f: impl FnOnce(&mut Theme)) {
         let mut next = self.settings.draft.clone();
         if next.id != "personalizzato" {
@@ -947,8 +893,6 @@ impl App {
         }
     }
 
-    // ── Avvisi ──
-
     pub fn toast(&mut self, text: impl Into<String>, kind: &'static str) {
         let id = self.next_toast;
         self.next_toast += 1;
@@ -961,8 +905,6 @@ impl App {
         });
         let _ = win().set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 5000);
     }
-
-    // ── Fase e navigazione ──
 
     pub fn phase(&self) -> Phase {
         if self.lang.is_none() || self.picker_open {
@@ -1008,8 +950,6 @@ impl App {
         }
         self.route = r;
     }
-
-    // ── Accesso ──
 
     fn enter_session(&mut self, s: Session) {
         self.session = Some(s);
@@ -1144,8 +1084,6 @@ impl App {
         }
         self.toast("Sessione chiusa.", "info");
     }
-
-    // ── Vista ──
 
     pub fn view(&self) -> Vec<El> {
         let phase = self.phase();

@@ -1,33 +1,11 @@
-/**
- * Logger a prova di zero-log.
- *
- * Due garanzie, entrambe verificate da test:
- *
- *  1. Scrive esclusivamente su stderr. Non apre mai un file, non usa `fs`.
- *     Se l'operatore vuole persistere i log lo deve fare fuori dal processo,
- *     con una scelta esplicita e visibile (redirezione della shell, systemd).
- *
- *  2. Redige indirizzi IP, fingerprint e stringhe lunghe base64 prima che
- *     tocchino l'output. La redazione avviene QUI, in un punto solo, così che
- *     non dipenda dalla disciplina di chi scrive le chiamate a log.
- */
-
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
 const LEVEL_ORDER: Record<LogLevel, number> = { error: 0, warn: 1, info: 2, debug: 3 };
 
-/** IPv4 con o senza porta. */
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g;
-/** IPv6: almeno due gruppi esadecimali separati da ':', inclusa la forma compressa. */
 const IPV6 = /\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\b/g;
-/** Blocchi base64/base64url lunghi: fingerprint, chiavi pubbliche, payload. */
 const LONG_B64 = /\b[A-Za-z0-9+/_-]{24,}={0,2}\b/g;
 
-/**
- * Rimuove dalla stringa tutto ciò che identifica una persona o un dispositivo.
- * Volutamente aggressiva: preferiamo un log meno leggibile a un log che tradisce
- * la policy dichiarata all'utente.
- */
 export function redact(input: string): string {
   return input.replace(IPV4, '[ip]').replace(IPV6, '[ip]').replace(LONG_B64, '[opaque]');
 }
@@ -41,13 +19,7 @@ export interface Logger {
 
 export interface LoggerOptions {
   level?: LogLevel;
-  /** Iniettabile nei test. Di default scrive su stderr. */
   sink?: (line: string) => void;
-  /**
-   * Se true include un timestamp. In produzione conviene lasciarlo attivo per
-   * la diagnostica operativa, ma va notato che un timestamp per evento è già
-   * un metadato: non correlarlo mai a un identificativo di sessione.
-   */
   timestamps?: boolean;
 }
 

@@ -1,27 +1,12 @@
-/**
- * Tema: pochi valori scelti dall'utente (sfondo, accento, testo, forme) da cui
- * si ricavano tutti i colori dell'interfaccia. Un tema è SOLO DATI: colori
- * esadecimali e numeri limitati, validati in modo rigido, così anche un tema
- * importato da un file non può contenere nulla di eseguibile.
- *
- * Predefinito: Nero Deep #000000 come colore primario, Cyber Orange #FF6600
- * come accento.
- */
-
 import { cleanName } from '../domain/sanitize';
 
 export interface Theme {
   id: string;
   name: string;
-  /** Colore primario: lo sfondo dell'app. */
   bg: string;
-  /** Colore d'accento: pulsanti, selezioni, messaggi in uscita. */
   accent: string;
-  /** Colore del testo. */
   text: string;
-  /** Arrotondamento degli angoli, in pixel. */
   radius: number;
-  /** Scala del testo (1 = normale). */
   fontScale: number;
   density: 'comfortable' | 'compact';
 }
@@ -46,8 +31,6 @@ export const PRESETS: readonly Theme[] = [
   { id: 'contrasto', name: 'Alto contrasto', bg: '#000000', accent: '#FFD400', text: '#FFFFFF', radius: 6, fontScale: 1.1, density: 'comfortable' },
 ];
 
-// ───────────────────────────── Colori ─────────────────────────────
-
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 export function isHex(v: unknown): v is string {
@@ -65,7 +48,6 @@ function toHex([r, g, b]: RGB): string {
   return `#${h(r)}${h(g)}${h(b)}`;
 }
 
-/** Mescola `a` verso `b` della frazione `t` (0..1). */
 export function mix(a: string, b: string, t: number): string {
   const x = toRgb(a);
   const y = toRgb(b);
@@ -88,18 +70,14 @@ export function contrastRatio(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-/** Nero o bianco, quello che si legge meglio sopra `bg`. */
 export function readableOn(bg: string): string {
   return contrastRatio(bg, '#000000') >= contrastRatio(bg, '#FFFFFF') ? '#000000' : '#FFFFFF';
 }
-
-// ───────────────────────────── Derivazione ─────────────────────────────
 
 export function isLight(t: Theme): boolean {
   return luminance(t.bg) > 0.4;
 }
 
-/** Un colore intermedio tra sfondo e testo che si legge (≥ `min`:1) anche sulle superfici più chiare/scure dello sfondo. */
 export function mutedText(bg: string, text: string, min = 4.6): string {
   const worstSurface = mix(bg, text, 0.15);
   for (let t = 0.55; t <= 1.0001; t += 0.03) {
@@ -109,7 +87,6 @@ export function mutedText(bg: string, text: string, min = 4.6): string {
   return text;
 }
 
-/** L'accento usato COME TESTO: se non contrasta abbastanza con lo sfondo lo si scurisce/schiarisce quanto basta. */
 export function accentText(bg: string, accent: string, text: string, min = 4.6): string {
   const worstSurface = mix(bg, text, 0.15);
   for (let t = 0; t <= 1.0001; t += 0.05) {
@@ -151,25 +128,19 @@ export function applyTheme(t: Theme, root: HTMLElement = document.documentElemen
   for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v);
   root.style.setProperty('color-scheme', tokens['--scheme']!);
   root.dataset.scheme = tokens['--scheme']!;
-  // Colore della barra del titolo della PWA / del browser.
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', t.bg);
 }
 
-// ───────────────────────────── Validazione e salvataggio ─────────────────────────────
-
-/** Accetta soltanto un tema ben formato; qualunque altra cosa è scartata. Nessun campo extra passa. */
 export function parseTheme(raw: unknown): Theme | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
-  // Stessa ripulitura dei nomi che arrivano dagli altri: via controlli e caratteri bidirezionali (che falsificano ciò che si legge).
   const name = typeof o.name === 'string' ? cleanName(o.name, '') : '';
   const id = typeof o.id === 'string' && /^[a-z0-9-]{1,40}$/.test(o.id) ? o.id : 'personalizzato';
   if (!name || !isHex(o.bg) || !isHex(o.accent) || !isHex(o.text)) return null;
   if (typeof o.radius !== 'number' || !Number.isFinite(o.radius) || o.radius < 0 || o.radius > 28) return null;
   if (typeof o.fontScale !== 'number' || !Number.isFinite(o.fontScale) || o.fontScale < 0.85 || o.fontScale > 1.4) return null;
   if (o.density !== 'comfortable' && o.density !== 'compact') return null;
-  // Un tema illeggibile non si applica: il testo deve contrastare con lo sfondo.
   if (contrastRatio(o.bg, o.text) < 3) return null;
   return {
     id,
@@ -193,7 +164,6 @@ export function loadTheme(): Theme {
       if (parsed) return parsed;
     }
   } catch {
-    // storage non disponibile o dati corrotti: tema predefinito
   }
   return DEFAULT_THEME;
 }
@@ -202,6 +172,5 @@ export function saveTheme(t: Theme): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(t));
   } catch {
-    // il tema vale comunque per questa sessione
   }
 }

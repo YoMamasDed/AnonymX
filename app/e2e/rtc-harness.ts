@@ -1,11 +1,3 @@
-/**
- * Banco di prova per `net/rtc.ts` dentro un Chromium vero (non nel motore: solo WebRTC).
- * Viene impacchettato con esbuild e caricato da `rtc.mjs`, che offre anche un server TURN reale.
- *
- * Due sessioni vivono nella stessa pagina e si parlano passando dal server TURN indicato:
- * con la policy "relay" è l'unico percorso possibile, quindi se funziona è passato dal relay.
- */
-
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import type { IceConfig } from '../src/domain/rtc';
@@ -34,7 +26,6 @@ function pseudo(n: number, seed = 7): Uint8Array<ArrayBuffer> {
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
-/** Tipo del candidato locale/remoto della coppia scelta (relay, srflx, host…). */
 async function selectedPair(pc: RTCPeerConnection): Promise<{ local: string; remote: string } | null> {
   const report = await pc.getStats();
   const byId = new Map<string, RTCStats & Record<string, unknown>>();
@@ -127,7 +118,6 @@ async function call(config: IceConfig, holdMs: number) {
   const remoteTrack = a.remoteStream?.getAudioTracks()[0] ?? null;
   const remoteLive = remoteTrack?.readyState === 'live';
   const callbackFired = await handlerCalled;
-  // Muto: la traccia locale si disattiva e il flag lo riflette.
   a.setMuted(true);
   const mutedOk = a.muted && window.__streams[0]!.getAudioTracks().every((t) => !t.enabled);
   a.setMuted(false);
@@ -143,7 +133,6 @@ async function call(config: IceConfig, holdMs: number) {
   return { problems, inbound, outbound, pair, remoteLive, callbackFired, mutedOk, unmutedOk, micReleased, closedA, offerTypes: candidateTypes(offer), policies: window.__pcs.map((pc) => pc.getConfiguration().iceTransportPolicy) };
 }
 
-/** Il microfono negato deve diventare una frase comprensibile, e non lasciare nulla di aperto. */
 async function micDenied() {
   const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   const rtc = new BrowserRtc();
@@ -161,7 +150,6 @@ async function micDenied() {
   return results;
 }
 
-/** Una sessione che non trova mai l'altra deve fallire nei tempi, non restare appesa. */
 async function neverAnswered() {
   const rtc = new BrowserRtc({ graceMs: 300, capMs: 1500 });
   const s = rtc.data({ policy: 'all', servers: [] }, 'offerer');

@@ -59,7 +59,6 @@ describe('handshake e autenticazione', () => {
 
     const hello = await client.waitFor('HELLO');
     const frame = client.makeAuthFrame(hello.challenge);
-    // Firma dell'impostore sullo stesso blob.
     const forged = new TestClient(impostor);
     forged.audience = client.audience;
     const forgedFrame = forged.makeAuthFrame(hello.challenge);
@@ -78,7 +77,7 @@ describe('handshake e autenticazione', () => {
 
     const hello = await client.waitFor('HELLO');
     const frame = client.makeAuthFrame(hello.challenge);
-    client.send({ ...frame, fp: other.fingerprint }); // fingerprint di qualcun altro
+ client.send({ ...frame, fp: other.fingerprint });
 
     const err = await client.waitFor('AUTH_ERR');
     assert.equal(err.code, 'BAD_FINGERPRINT');
@@ -96,7 +95,6 @@ describe('handshake e autenticazione', () => {
     first.send(frame);
     await first.waitFor('AUTH_OK');
 
-    // Stessa firma su una connessione nuova: il challenge è diverso, deve fallire.
     const replay = new TestClient(identity);
     await replay.connect(srv.port);
     await replay.waitFor('HELLO');
@@ -189,9 +187,6 @@ describe('audience binding', () => {
   });
 
   it('lega l\'audience alla firma: dichiararne una diversa da quella firmata fallisce', async () => {
-    // Scenario: un server malevolo ottiene da un client una firma prodotta per
-    // la SUA audience e prova a presentarla a questo server dichiarando
-    // l'audience di questo server. La firma non copre quell'audience.
     const client = new TestClient();
     await client.connect(srv.port);
     const hello = await client.waitFor('HELLO');
@@ -234,8 +229,6 @@ describe('credenziali TURN', () => {
     assert.equal(ok.turn.ttl, 600);
     assert.deepEqual(ok.turn.uris, ['turn:relay.example:3478?transport=udp']);
 
-    // username = <expiry>:<opaque>, e l'opaque NON deve essere il fingerprint:
-    // il server TURN non deve poter correlare le sessioni a un'identità stabile.
     const [expiry, opaque] = ok.turn.username.split(':');
     assert.ok(Number(expiry) > Math.floor(Date.now() / 1000));
     assert.notEqual(opaque, client.identity.fingerprint);

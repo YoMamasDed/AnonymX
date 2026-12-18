@@ -22,14 +22,12 @@ async function makeUser(name: string, opts?: { identityPrivateKey?: Uint8Array }
 }
 type User = Awaited<ReturnType<typeof makeUser>>;
 
-/** Alice pubblica un bundle; Bob (accettante) apre la sessione e manda il primo messaggio. */
 async function handshake(alice: User, bob: User, firstMessage = 'richiesta accettata') {
   const { bundle, spkId, pkId } = await alice.core.transaction(async (tx) => ({ result: await tx.createBundle() }));
   const first = await bob.core.transaction(async (tx) => {
     await tx.startSession(alice.name, bundle);
     return { result: await tx.encrypt(alice.name, utf8(firstMessage)) };
   });
-  // Alice conosce l'identità Signal di Bob (autenticata altrove) e decifra.
   const bobIdentity = bob.core.identityKey;
   const plain = await alice.core.transaction(async (tx) => {
     await tx.expectIdentity(bob.name, bobIdentity);
@@ -90,7 +88,6 @@ describe('Signal: handshake e conversazione', () => {
     const alice = await makeUser('alice');
     const bob = await makeUser('bob');
     await handshake(alice, bob);
-    // Alice risponde: da qui i messaggi di Bob sono "Whisper" (tipo 1), cioè autenticati dal MAC.
     const reply = await alice.core.transaction(async (tx) => ({ result: await tx.encrypt('bob', utf8('ok')) }));
     await bob.core.transaction(async (tx) => ({ result: await tx.decrypt('alice', reply.type, reply.body) }));
 
@@ -122,7 +119,6 @@ describe('Signal: transazioni', () => {
       }),
     ).rejects.toThrow('crash simulato');
 
-    // Lo stesso messaggio è ancora decifrabile: la chiave di messaggio non è stata consumata.
     const again = await alice.core.transaction(async (tx) => ({ result: fromUtf8(await tx.decrypt('bob', c.type, c.body)) }));
     expect(again).toBe('uno');
   });
@@ -133,7 +129,6 @@ describe('Signal: transazioni', () => {
     await handshake(alice, bob);
     const c = await bob.core.transaction(async (tx) => ({ result: await tx.encrypt('alice', utf8('due')) }));
 
-    // Se la scrittura applicativa è invalida (non clonabile), niente viene confermato, ratchet compreso.
     await expect(
       alice.core.transaction(async (tx) => {
         await tx.decrypt('bob', c.type, c.body);
@@ -174,7 +169,6 @@ describe('Signal: fiducia nelle identità', () => {
       await tx.startSession('alice', bundle);
       return { result: await tx.encrypt('alice', utf8('ciao')) };
     });
-    // Alice NON ha registrato l'identità di Bob: la libreria deve rifiutare.
     await expect(
       alice.core.transaction(async (tx) => ({ result: await tx.decrypt('bob', first.type, first.body) })),
     ).rejects.toThrow();
@@ -191,7 +185,7 @@ describe('Signal: fiducia nelle identità', () => {
     });
     await expect(
       alice.core.transaction(async (tx) => {
-        await tx.expectIdentity('bob', bob.core.identityKey); // Alice si aspetta Bob
+ await tx.expectIdentity('bob', bob.core.identityKey);
         return { result: await tx.decrypt('bob', fromMallory.type, fromMallory.body) };
       }),
     ).rejects.toThrow();
@@ -220,7 +214,6 @@ describe('Signal: fiducia nelle identità', () => {
     await expect(
       alice.core.transaction(async (tx) => ({ result: await tx.expectIdentity('bob', eve.core.identityKey) })),
     ).rejects.toThrow();
-    // La stessa chiave è accettata (idempotente).
     await alice.core.transaction(async (tx) => ({ result: await tx.expectIdentity('bob', bob.core.identityKey) }));
   });
 });

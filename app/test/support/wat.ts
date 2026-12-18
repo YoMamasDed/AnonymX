@@ -1,5 +1,3 @@
-/** Assembla WebAssembly testuale (WAT) nei test, e costruisce moduli-plugin di prova. */
-
 import { createRequire } from 'node:module';
 
 interface WabtModule {
@@ -30,7 +28,6 @@ export interface PluginWatOptions {
   extra?: string;
 }
 
-/** Un modulo con l'interfaccia dei plugin e un `handle` a scelta. */
 export function pluginWat(body: string, o: PluginWatOptions = {}): string {
   return `(module
     ${o.memory ?? '(memory (export "memory") 1 1)'}
@@ -44,14 +41,10 @@ export function pluginWat(body: string, o: PluginWatOptions = {}): string {
 
 export const pluginWasm = (body: string, o: PluginWatOptions = {}): Promise<Uint8Array> => wat(pluginWat(body, o));
 
-/** Corpi di `handle` ricorrenti. */
 export const BODY = {
-  /** Ciclo infinito: solo fermare il Worker lo interrompe. */
   forever: '(loop $l (br $l)) (i32.const 0)',
   trap: 'unreachable',
-  /** Lascia il testo com'è. */
   unchanged: '(i32.const -1)',
-  /** Restituisce il testo in ingresso identico (copia byte per byte). */
   echo: `(local $i i32)
     (block $d (loop $c
       (br_if $d (i32.ge_u (local.get $i) (local.get $len)))
@@ -64,12 +57,9 @@ export const BODY = {
   negative: '(i32.const -2)',
 };
 
-/** Piccoli moduli da dati scritti in memoria all'indirizzo di uscita. */
 export function writesBytes(escaped: string, length: number): { body: string; extra: string } {
   return { body: `(i32.const ${length})`, extra: `(data (i32.const 16384) "${escaped}")` };
 }
-
-// ───────────── ritocchi binari per casi che il WAT non esprime ─────────────
 
 export function leb128(n: number): number[] {
   const out: number[] = [];
@@ -82,14 +72,12 @@ export function leb128(n: number): number[] {
   return out;
 }
 
-/** Aggiunge in coda una sezione custom di `size` byte di contenuto. */
 export function withCustomSection(module: Uint8Array, size: number): Uint8Array {
-  const name = [0x01, 0x78]; // nome "x"
+ const name = [0x01, 0x78];
   const payload = [...name, ...new Array<number>(Math.max(0, size - name.length)).fill(0)];
   return Uint8Array.from([...module, 0x00, ...leb128(payload.length), ...payload]);
 }
 
-/** Cambia il byte dei flag della memoria (sezione 5) di un modulo. */
 export function patchMemoryFlags(module: Uint8Array, flags: number): Uint8Array {
   const copy = new Uint8Array(module);
   let pos = 8;
@@ -105,7 +93,6 @@ export function patchMemoryFlags(module: Uint8Array, flags: number): Uint8Array 
       if ((b & 0x80) === 0) break;
     }
     if (id === 5) {
-      // contenuto: [conteggio][flags]...
       copy[p + 1] = flags;
       return copy;
     }

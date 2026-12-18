@@ -1,7 +1,3 @@
-//! Preferenze del dispositivo (localStorage) e utilità casuali.
-//! Qui stanno solo impostazioni, mai segreti in chiaro: l'archivio dell'account
-//! è cifrato (vedi `vault.rs`).
-
 use crate::dom::win;
 
 pub fn get(key: &str) -> Option<String> {
@@ -25,7 +21,6 @@ pub fn now_ms() -> f64 {
     js_sys::Date::now()
 }
 
-/// Byte casuali dal CSPRNG del browser (crypto.getRandomValues).
 pub fn random_bytes(n: usize) -> Vec<u8> {
     let mut buf = vec![0u8; n];
     if let Ok(crypto) = win().crypto() {
@@ -34,7 +29,6 @@ pub fn random_bytes(n: usize) -> Vec<u8> {
     buf
 }
 
-/// Intero casuale in [0, max) senza modulo distorto (rigetto dei valori oltre il limite).
 pub fn random_below(max: u32) -> u32 {
     if max == 0 {
         return 0;
@@ -48,4 +42,3 @@ pub fn random_below(max: u32) -> u32 {
         }
     }
 }
-

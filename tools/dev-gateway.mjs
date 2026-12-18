@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Gateway di prova: serve l'app compilata (app/dist) e inoltra /ws al server di
- * segnalazione, come farebbe il reverse proxy in produzione. Così l'app vive su
- * UN solo origine e usa ws(s)://<host>/ws senza alcuna configurazione.
- *
- *   node tools/dev-gateway.mjs --port 8080 --signaling 127.0.0.1:8443
- *
- * NON è un server di produzione: niente TLS, niente ottimizzazioni. In produzione
- * usa deploy/Caddyfile. Non scrive log (nemmeno gli indirizzi IP).
- */
 
 import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
@@ -32,7 +22,6 @@ const TYPES = {
   '.wasm': 'application/wasm',
 };
 
-/** Estrae le CSP dai <meta> della pagina compilata, così le intestazioni coincidono con ciò che è stato costruito. */
 async function readCsp(root) {
   try {
     const html = await readFile(path.join(root, 'index.html'), 'utf8');
@@ -93,7 +82,6 @@ export async function startGateway({ dir, port = 8080, host = '127.0.0.1', signa
       const posixFile = file.replace(/\\/g, '/');
       const immutable = /\/assets\//.test(posixFile) && /-[A-Za-z0-9_-]{8,}\./.test(path.basename(file));
       const base = path.basename(file);
-      // CSP dedicate per il Worker dei plugin e per la sandbox terminale (niente rete, frame consentito solo da 'self').
       let perFile = {};
       if (workerCsp && base === 'plugin-worker.js') {
         perFile = { 'content-security-policy': workerCsp };
@@ -117,7 +105,6 @@ export async function startGateway({ dir, port = 8080, host = '127.0.0.1', signa
     }
   });
 
-  // Inoltro grezzo dell'upgrade WebSocket con controllo anti-CRLF/smuggling sugli header.
   server.on('upgrade', (req, socket, head) => {
     let pathname = '/';
     try {

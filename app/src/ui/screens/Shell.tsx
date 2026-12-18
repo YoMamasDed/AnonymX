@@ -44,12 +44,11 @@ function Content({ r }: { r: Route }) {
   }
 }
 
-/** Due pannelli sul PC; uno alla volta sul telefono (elenco oppure contenuto). */
 export function Shell() {
   const r = route.value;
   return (
     <div class={`shell ${r.name === 'chats' ? 'show-list' : 'show-main'}`}>
-      {/* Fuori dal pannello laterale: sul telefono l'elenco può essere nascosto e la pagina deve avere comunque un titolo. */}
+ {}
       <header class="sr-only">
         <h1>AnonymX</h1>
       </header>

@@ -1,5 +1,3 @@
-/** Piccole utilità per attese con scadenza e annullamento. */
-
 export interface Deferred<T> {
   readonly promise: Promise<T>;
   resolve(value: T): void;
@@ -13,7 +11,6 @@ export function deferred<T>(): Deferred<T> {
     resolve = res;
     reject = rej;
   });
-  // Una promessa respinta ma non ancora attesa non deve diventare un errore "non gestito".
   promise.catch(() => undefined);
   return { promise, resolve, reject };
 }
@@ -32,7 +29,6 @@ export class AbortedError extends Error {
   }
 }
 
-/** Attende `p` al massimo `ms`; si interrompe subito se `signal` scatta. */
 export function withTimeout<T>(p: Promise<T>, ms: number, what: string, signal?: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) return reject(new AbortedError());

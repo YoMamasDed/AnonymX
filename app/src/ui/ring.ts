@@ -1,9 +1,3 @@
-/**
- * Suoneria sintetizzata (Web Audio): nessun file audio da incorporare.
- * Se il browser non permette l'audio prima di un gesto dell'utente, la chiamata resta comunque
- * ben visibile a schermo. Su Android si prova anche a far vibrare il telefono.
- */
-
 export class Ringtone {
   private ctx: AudioContext | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -26,7 +20,6 @@ export class Ringtone {
     try {
       navigator.vibrate?.(0);
     } catch {
-      // niente
     }
     const ctx = this.ctx;
     this.ctx = null;
@@ -37,7 +30,6 @@ export class Ringtone {
     try {
       navigator.vibrate?.([350, 150, 350]);
     } catch {
-      // niente
     }
     const ctx = this.ctx;
     if (!ctx) return;

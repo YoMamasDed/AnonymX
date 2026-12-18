@@ -1,22 +1,13 @@
-/**
- * Registrazione di una nota vocale con MediaRecorder.
- *
- * Il microfono si apre solo mentre si registra e si rilascia SEMPRE alla fine (invio, annullo,
- * limite raggiunto, cambio di chat): la spia del dispositivo non deve restare accesa.
- */
-
 import { UserError } from '../domain/engine';
 import { MEDIA_LIMITS } from '../domain/types';
 import { openMicrophone } from '../net/rtc';
 
 export interface VoiceNote {
   blob: Blob;
-  /** Tipo senza parametri (es. «audio/webm»). */
   mime: string;
   durationMs: number;
 }
 
-/** Limite di registrazione: 2 minuti (il protocollo ne accetta fino a ~2:05). */
 export const VOICE_MAX_MS = 120_000;
 const CANDIDATES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'];
 
@@ -35,7 +26,6 @@ export class VoiceRecorder {
   private limitTimer: ReturnType<typeof setTimeout> | null = null;
   private finished: Promise<VoiceNote> | null = null;
 
-  /** `onLimit` scatta se si arriva al tempo massimo: la registrazione si ferma da sola e resta da inviare. */
   constructor(private readonly onLimit: () => void = () => undefined) {}
 
   static supported(): boolean {
@@ -81,13 +71,11 @@ export class VoiceRecorder {
     }
   }
 
-  /** Millisecondi registrati finora (o in tutto, a registrazione chiusa). */
   elapsed(): number {
     if (this.startedAt === 0) return 0;
     return (this.endedAt || performance.now()) - this.startedAt;
   }
 
-  /** Chiude la registrazione e consegna la nota. */
   stop(): Promise<VoiceNote> {
     if (!this.finished) return Promise.reject(new UserError('Nessuna registrazione in corso.'));
     if (this.endedAt === 0) this.endedAt = performance.now();
@@ -95,7 +83,6 @@ export class VoiceRecorder {
     return this.finished;
   }
 
-  /** Butta via ciò che è stato registrato. */
   cancel(): void {
     this.cancelled = true;
     this.stopRecorder();
@@ -110,7 +97,6 @@ export class VoiceRecorder {
       try {
         r.stop();
       } catch {
-        // già fermo
       }
     }
   }

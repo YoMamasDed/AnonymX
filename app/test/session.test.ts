@@ -64,7 +64,6 @@ describe('account standard', () => {
     await expect(svc.login({ username, password: 'password sbagliata' })).rejects.toBeInstanceOf(VaultAuthError);
     await expect(svc.login({ username: 'nessuno.qui', password: PASSWORD })).rejects.toBeInstanceOf(VaultAuthError);
 
-    // Il nome utente non distingue maiuscole/minuscole né forme Unicode equivalenti.
     const s2 = track(await svc.login({ username: username.toUpperCase(), password: PASSWORD }));
     expect(s2.userId).toBe(userId);
     expect(s2.messenger.getProfile().name).toBe('Mario Rossi');
@@ -102,7 +101,6 @@ describe('account standard', () => {
     await waitUntil(async () => (await b.messenger.getMessages(a.messenger.fingerprint)).some((m) => m.text === 'primo messaggio'), 'primo messaggio');
     await waitUntil(() => a.messenger.pendingOutbox === 0 && b.messenger.pendingOutbox === 0, 'code vuote');
 
-    // Anna chiude e riapre l'app.
     await a.close();
     const a2 = track(await svc.login({ username: ua, password: PASSWORD }));
     expect(a2.messenger.listContacts()).toHaveLength(1);
@@ -154,7 +152,6 @@ describe('auto-distruzione per inattività', () => {
     expect(await svc.purgeExpired()).toBe(0);
     expect(await svc.exists(username)).toBe(true);
 
-    // Un accesso azzera il conto.
     const s2 = await svc.login({ username, password: PASSWORD });
     await s2.close();
     clock.advance(14 * DAY_MS);
@@ -213,7 +210,6 @@ describe('ospiti', () => {
     const name = g1.messenger.getProfile().name;
     await g1.close();
 
-    // Il token si può incollare formattato.
     const g2 = track(await svc.enterGuest(formatGuestToken(token)));
     expect(g2.userId).toBe(userId);
     expect(g2.messenger.getProfile().name).toBe(name);
@@ -248,7 +244,6 @@ describe('ospiti', () => {
     expect(std.messenger.listIncoming()).toHaveLength(0);
 
     await std.messenger.setSettings({ acceptsGuests: true });
-    // Cambiare il filtro richiede una nuova autenticazione: aspettiamo che il server abbia la policy aggiornata.
     await waitUntil(() => std.messenger.status === 'online', 'di nuovo online');
     const second = guest.messenger.listOutgoing()[0]!;
     await guest.messenger.cancelRequest(second.reqId);

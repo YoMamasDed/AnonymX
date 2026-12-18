@@ -12,7 +12,6 @@ const msrcryptoStub = fileURLToPath(new URL('./src/stubs/msrcrypto.ts', import.m
 const isSignalLib = (importer: string | undefined) => !!importer && importer.includes('libsignal-protocol-typescript');
 const isMsrcrypto = (source: string) => /(^|\/)msrcrypto(\.js)?$/.test(source);
 
-/** Toglie dal bundle `msrcrypto` (270 KB, usato solo dal generatore di fingerprint della libreria). */
 function stubMsrcrypto(): Plugin {
   return {
     name: 'anonymx-stub-msrcrypto',
@@ -23,16 +22,12 @@ function stubMsrcrypto(): Plugin {
   };
 }
 
-/** Inserisce la CSP nella pagina pubblicata (non in sviluppo: l'HMR di Vite usa script in linea). */
 function injectCsp(): Plugin {
   return {
     name: 'anonymx-csp',
     apply: 'build',
     transformIndexHtml: {
       order: 'post',
-      // Subito dopo il <meta charset>, che deve restare nei primi 1024 byte della pagina.
-      // Il secondo <meta> NON è una CSP (nessun effetto sulla pagina): è solo il dato da cui il gateway di prova ricava
-      // l'intestazione del Worker dei plugin, così resta una sola fonte (csp.ts).
       handler: (html) =>
         html.replace(
           /(<meta charset="utf-8"\s*\/?>)/i,
@@ -52,11 +47,6 @@ async function listFiles(dir: string, base = dir): Promise<string[]> {
   return out.sort();
 }
 
-/**
- * Costruisce il service worker (src/sw/sw.ts) DOPO il resto della build, così può elencare
- * tutti i file prodotti. Il nome della cache dipende dal contenuto di ogni file: a ogni
- * modifica cambia, e il service worker nuovo si accorge di essere diverso.
- */
 function serviceWorker(): Plugin {
   let outDir = '';
   return {
@@ -66,7 +56,6 @@ function serviceWorker(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
-      // Prima il Worker dei plugin: così finisce nell'elenco dei file da tenere in cache.
       await esbuild({
         entryPoints: [fileURLToPath(new URL('./src/plugins/worker/worker.ts', import.meta.url))],
         outfile: path.join(outDir, PLUGIN_WORKER_FILE),
@@ -101,7 +90,6 @@ function serviceWorker(): Plugin {
 
 export default defineConfig({
   plugins: [stubMsrcrypto(), preact(), injectCsp(), serviceWorker()],
-  // Percorsi relativi: l'app funziona sia alla radice di un dominio sia in una sottocartella.
   base: './',
   build: {
     target: 'es2022',

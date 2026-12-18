@@ -1,12 +1,3 @@
-/**
- * WebRTC finto, in memoria, per i test del motore.
- *
- * Imita il contratto di `src/domain/rtc.ts`: due sessioni si "trovano" scambiandosi un SDP che
- * contiene un gettone; il canale dati è una coppia di code con ritardo configurabile. I
- * candidati presenti nell'SDP seguono la policy ICE richiesta (relay → solo `typ relay`),
- * così i test possono verificare che il motore scelga e controlli la policy giusta.
- */
-
 import { UserError } from '../../src/domain/errors';
 import type { AudioSession, DataLink, DataSession, IceConfig, RtcFactory, RtcRole } from '../../src/domain/rtc';
 
@@ -38,7 +29,6 @@ export function fakeSdp(kind: 'data' | 'audio', token: string, policy: 'relay' |
   ].join('\r\n');
 }
 
-/** Coppia di canali collegati. `latencyMs` simula la rete; `highWater` la contropressione. */
 export function linkPair(options: { latencyMs?: number; highWater?: number } = {}): [FakeLink, FakeLink] {
   const a = new FakeLink(options);
   const b = new FakeLink(options);
@@ -56,9 +46,7 @@ export class FakeLink implements DataLink {
   private closeNotified = false;
   sentFrames = 0;
   sentBytes = 0;
-  /** Se impostato, scarta il N-esimo fotogramma inviato (per simulare un guasto). */
   corruptAt: number | null = null;
-  /** Se impostato, chiude il canale dopo N fotogrammi inviati. */
   dieAfter: number | null = null;
 
   constructor(private readonly options: { latencyMs?: number; highWater?: number }) {}
@@ -78,13 +66,12 @@ export class FakeLink implements DataLink {
     let copy = new Uint8Array(data);
     if (this.corruptAt !== null && this.sentFrames === this.corruptAt && copy.length > 5) {
       copy = new Uint8Array(copy);
-      copy[copy.length - 1] = copy[copy.length - 1]! ^ 0xff; // un bit-flip nel payload
+ copy[copy.length - 1] = copy[copy.length - 1]! ^ 0xff;
     }
     const peer = this.peer;
     const deliver = () => peer.receive(copy);
     if (this.options.latencyMs) setTimeout(deliver, this.options.latencyMs);
     else queueMicrotask(deliver);
-    // Contropressione: ogni tanto cede il passo al ciclo degli eventi.
     if (this.options.highWater && this.sentFrames % this.options.highWater === 0) await new Promise((r) => setTimeout(r, 0));
   }
 
@@ -114,7 +101,6 @@ export class FakeLink implements DataLink {
 
   async close(): Promise<void> {
     if (!this.open) return;
-    // Lascia arrivare ciò che è già in volo prima di avvisare l'altro capo.
     await new Promise((r) => setTimeout(r, (this.options.latencyMs ?? 0) + 2));
     this.open = false;
     this.notifyClose();
@@ -135,20 +121,14 @@ interface SessionRecord {
   session: FakeSession;
 }
 
-/** Il "mondo" condiviso da tutte le fabbriche finte: qui le sessioni si trovano. */
 export class FakeNet {
   readonly pending = new Map<string, FakeSession>();
   latencyMs = 0;
   readonly created: SessionRecord[] = [];
-  /** Se vero, l'offerta contiene candidati NON relay anche con policy relay (browser "sbagliato"). */
   leakHostCandidates = false;
-  /** Se vero, le sessioni non riescono mai a collegarsi. */
   neverConnect = false;
-  /** Se impostato, `audio()` fallisce con questo messaggio (microfono negato). */
   micError: string | null = null;
-  /** Ultimi link creati dal lato "offerer" e "answerer" (per ispezionare/guastare). */
   readonly links: FakeLink[] = [];
-  /** Candidati personalizzati per la prossima offerta (per testare le policy). */
   nextCandidates: string[] | null = null;
   nextMedia: string | null = null;
 
@@ -290,7 +270,6 @@ class FakeSession implements DataSession, AudioSession {
   }
 
   onRemoteStream(): void {
-    // nessun flusso reale nei test
   }
 
   setMuted(muted: boolean): void {
@@ -305,7 +284,6 @@ class FakeSession implements DataSession, AudioSession {
     void this.myLink?.close();
     this.closedHandler?.('chiusa');
     if (this.peer && !this.peer.closed) {
-      // Il browser dell'altro se ne accorge dopo un attimo.
       const p = this.peer;
       setTimeout(() => p.remoteGone(), this.net.latencyMs + 5);
     }

@@ -1,7 +1,3 @@
-//! Scelta della lingua: schermata del primo avvio (e apribile da Disclaimer,
-//! Accesso e Impostazioni) con tutte le lingue del mondo, ricerca, RTL e
-//! dizionari parziali con fallback onesto all'inglese.
-
 use crate::dom::{div, main_class, p, span, El};
 use crate::i18n;
 use crate::icons::{icon, logo};
@@ -48,7 +44,6 @@ pub fn picker(app: &App) -> El {
     )
 }
 
-/// Corpo riutilizzato dal selettore (primo avvio / sovrapposizione) e da Impostazioni → Lingua.
 fn selector_body(selected: &str, query: &str, pick_action: &str, search_id: &str) -> El {
     let tx = |k: &str| i18n::translate(selected, k);
     let active_code = i18n::find_language(selected).code.to_lowercase();
@@ -145,7 +140,6 @@ fn selector_body(selected: &str, query: &str, pick_action: &str, search_id: &str
     )
 }
 
-/// Pannello Impostazioni → Lingua: cambia la lingua dell'app in qualsiasi momento.
 pub fn settings_panel(app: &App) -> El {
     let code = app.lang.clone().unwrap_or_else(|| "en".into());
     let current = i18n::find_language(&code);

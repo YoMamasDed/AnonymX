@@ -1,11 +1,3 @@
-/**
- * Interfaccia di archiviazione comune.
- *
- * `Vault` (IndexedDB cifrato) la implementa per gli account standard;
- * `MemoryStorage` per gli ospiti, il cui stato vive solo in RAM, e per i test.
- * Il resto dell'app non sa quale delle due ha davanti.
- */
-
 import type { Bytes } from './bytes.js';
 import type { VaultOp } from './vault.js';
 
@@ -21,20 +13,14 @@ export interface Storage {
   batch(ops: VaultOp[]): Promise<void>;
   getBlob(table: string, id: string): Promise<Bytes | undefined>;
   putBlob(table: string, id: string, data: Uint8Array): Promise<void>;
-  /**
-   * Blocchi opachi (parti di allegati), GIÀ cifrati da chi li passa. Stanno fuori dalla
-   * rotazione delle chiavi: per questo il chiamante li cifra con una chiave propria per file.
-   */
   putChunk(id: string, data: Uint8Array): Promise<void>;
   getChunk(id: string): Promise<Bytes | undefined>;
   deleteChunks(ids: string[]): Promise<void>;
-  /** Ruota le chiavi di cifratura. In RAM non c'è nulla da ruotare. */
   rekey(): Promise<void>;
 }
 
 type Row = { kind: 'json'; value: unknown } | { kind: 'blob'; value: Bytes };
 
-/** Copia profonda che conserva Uint8Array: emula la serializzazione di un archivio vero. */
 function clone<T>(value: T): T {
   return structuredClone(value);
 }
@@ -87,7 +73,6 @@ export class MemoryStorage implements Storage {
   }
 
   async batch(ops: VaultOp[]): Promise<void> {
-    // Validazione preventiva: o tutte le operazioni o nessuna.
     for (const op of ops) if (!('delete' in op)) clone(op.value);
     for (const op of ops) {
       if ('delete' in op) this.tables.get(op.table)?.delete(op.id);
@@ -119,12 +104,10 @@ export class MemoryStorage implements Storage {
     for (const id of ids) this.chunks.delete(id);
   }
 
-  /** Solo per i test: quanti blocchi sono rimasti. */
   get chunkCount(): number {
     return this.chunks.size;
   }
 
   async rekey(): Promise<void> {
-    // Niente da ruotare: i dati non toccano mai il disco.
   }
 }

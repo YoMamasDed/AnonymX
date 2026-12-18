@@ -58,14 +58,12 @@ describe('livelli e foto profilo', () => {
     await alice.m.setOwnImage('pfp', png, 'image/png');
     await bob.m.setOwnImage('pfp', jpg, 'image/jpeg');
 
-    // Solo Alice concede fiducia: nessuna foto passa, in nessuna direzione.
     await alice.m.setLevel(bob.m.fingerprint, 'friend');
     await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'friend', 'Bob sa del livello di Alice');
     await quiet(300);
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
     expect(await alice.m.getContactImage(bob.m.fingerprint, 'pfp')).toBeUndefined();
 
-    // Concede fiducia anche Bob: le foto vengono scambiate.
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'Bob riceve la foto di Alice');
     await waitUntil(async () => (await alice.m.getContactImage(bob.m.fingerprint, 'pfp')) !== undefined, 'Alice riceve la foto di Bob');
@@ -76,14 +74,12 @@ describe('livelli e foto profilo', () => {
     expect(seenByAlice.mime).toBe('image/jpeg');
     expect(sameBytes(seenByAlice.data, jpg)).toBe(true);
 
-    // Bob torna a considerare Alice una sconosciuta: la foto sparisce da lui e, quando Alice lo sa, anche da Alice.
     await bob.m.setLevel(alice.m.fingerprint, 'unknown');
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
     expect(bob.m.getContact(alice.m.fingerprint)!.hasPfp).toBe(false);
     await waitUntil(async () => (await alice.m.getContactImage(bob.m.fingerprint, 'pfp')) === undefined, 'la foto di Bob esce dal vista di Alice');
     expect(alice.m.getContact(bob.m.fingerprint)!.hasPfp).toBe(false);
 
-    // Se la fiducia torna, tornano anche le foto (chi le ha le rimanda).
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'la foto di Alice torna');
     await waitUntil(async () => (await alice.m.getContactImage(bob.m.fingerprint, 'pfp')) !== undefined, 'la foto di Bob torna');
@@ -107,7 +103,6 @@ describe('livelli e foto profilo', () => {
 
   it('il destinatario scarta le immagini non permesse, qualunque cosa faccia il mittente', async () => {
     const { alice, bob } = await pair();
-    // Bob considera Alice una sconosciuta; Alice (modificata) manda comunque una foto.
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(fakePng(64)), rev: 9 });
     await waitUntil(() => alice.m.pendingOutbox === 0, 'il messaggio è stato consumato e confermato');
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
@@ -124,13 +119,9 @@ describe('livelli e foto profilo', () => {
     await alice.m.setOwnImage('pfp', good, 'image/png');
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'foto valida ricevuta');
 
-    // Dichiara PNG ma i byte sono JPEG.
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(fakeJpeg(64)), rev: 99 });
-    // Oltre il limite di dimensione.
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/png', data: b64(fakePng(LIMITS.imageBytes + 1)), rev: 99 });
-    // Un SVG (script nelle immagini) non è nemmeno un tipo ammesso.
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/svg+xml', data: b64(new TextEncoder().encode('<svg onload=alert(1)>')), rev: 99 });
-    // Byte che non sono un'immagine.
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/png', data: b64(new Uint8Array(40).fill(1)), rev: 99 });
     await waitUntil(() => alice.m.pendingOutbox === 0, 'tutto consumato');
 
@@ -174,19 +165,16 @@ describe('ospiti: solo testo, in entrambe le direzioni', () => {
     await expect(bob.m.setLevel(gus.m.fingerprint, 'friend')).rejects.toThrow(/ospiti/);
     await expect(bob.m.setLevel(gus.m.fingerprint, 'trusted')).rejects.toBeInstanceOf(UserError);
 
-    // L'ospite (modificato) prova a mandare una foto: Bob la scarta.
     await forgeSend(gus, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(fakePng(64)), rev: 5 });
     await waitUntil(() => gus.m.pendingOutbox === 0, 'consumato');
     expect(await bob.m.getContactImage(gus.m.fingerprint, 'pfp')).toBeUndefined();
     expect(bob.m.getContact(gus.m.fingerprint)!.hasPfp).toBe(false);
 
-    // Bob (modificato) prova a mandare una foto all'ospite: l'ospite la scarta.
     await forgeSend(bob, gus.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(fakePng(64)), rev: 5 });
     await waitUntil(() => bob.m.pendingOutbox === 0, 'consumato');
     expect(await gus.m.getContactImage(bob.m.fingerprint, 'pfp')).toBeUndefined();
     expect(gus.m.getContact(bob.m.fingerprint)!.hasPfp).toBe(false);
 
-    // Il testo, invece, passa.
     await gus.m.sendText(bob.m.fingerprint, 'solo testo');
     await bob.m.sendText(gus.m.fingerprint, 'anche da me');
     await waitUntil(async () => (await textsIn(bob, gus.m.fingerprint)).includes('solo testo'), 'testo a Bob');
@@ -203,13 +191,11 @@ describe('ripristino della sessione', () => {
     await waitUntil(async () => (await textsIn(bob, gus1.m.fingerprint)).length === 1, 'primo messaggio');
     gus1.m.stop();
 
-    // L'ospite chiude la scheda e la riapre: stesso token, RAM vuota.
     const gus2 = await mk('Gus', { kind: 'guest', token: gus1.token! });
     expect(gus2.m.fingerprint).toBe(gus1.m.fingerprint);
     expect(gus2.m.listContacts()).toHaveLength(0);
     await gus2.m.requestContact(bob.m.userId, 'sono io, di nuovo');
 
-    // Bob lo riconosce (stessa identità e stessa chiave Signal) e ripristina la sessione da solo.
     await waitUntil(() => gus2.m.getContact(bob.m.fingerprint)?.state === 'active', 'sessione ripristinata');
     expect(bob.m.listIncoming()).toHaveLength(0);
     await gus2.m.sendText(bob.m.fingerprint, 'secondo giorno');
@@ -233,7 +219,6 @@ describe('ripristino della sessione', () => {
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).includes('dopo'), 'dopo');
     await waitUntil(async () => (await textsIn(alice, bob.m.fingerprint)).includes('risposta'), 'risposta');
     expect(await textsIn(bob, alice.m.fingerprint)).toEqual(['prima', 'dopo']);
-    // Non è comparsa alcuna richiesta da confermare a mano.
     expect(bob.m.listIncoming()).toHaveLength(0);
     expect(alice.m.listIncoming()).toHaveLength(0);
   });
@@ -243,7 +228,6 @@ describe('ripristino della sessione', () => {
     await alice.m.sendText(bob.m.fingerprint, 'prima');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).length === 1, 'prima');
 
-    // Chi ha rubato la chiave di rete di Alice (ma non quella Signal) prova a rimpiazzare la sessione.
     alice.m.stop();
     const impostor = await rawClient(server, { identity: alice.identity });
     const core = new SignalCore(new MemoryStorage());
@@ -265,7 +249,6 @@ describe('ripristino della sessione', () => {
     expect(bob.events.some((e) => e.type === 'notice' && e.level === 'warn' && /sicurezza è cambiata/.test(e.text))).toBe(true);
     expect(bob.m.listIncoming()).toHaveLength(0);
 
-    // La sessione vera non è stata toccata.
     const alice2 = await mk('Alice', { storage: alice.storage, identity: alice.identity });
     await alice2.m.sendText(bob.m.fingerprint, 'sono ancora io');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).includes('sono ancora io'), 'sessione intatta');
@@ -273,7 +256,6 @@ describe('ripristino della sessione', () => {
 
   it('una richiesta di ripristino ripresentata alla rete (replay) non rimpiazza di nuovo la sessione', async () => {
     const { alice, bob } = await pair();
-    // Registriamo ciò che Alice manda in rete durante il ripristino.
     const wire: Uint8Array[] = [];
     const aClient = (alice.m as unknown as { client: { send: (to: string, payload: Uint8Array, cid?: string) => boolean } }).client;
     const aSend = aClient.send.bind(aClient);
@@ -287,11 +269,9 @@ describe('ripristino della sessione', () => {
     expect(wire.length).toBeGreaterThan(0);
     await alice.m.sendText(bob.m.fingerprint, 'dopo il ripristino');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).includes('dopo il ripristino'), 'messaggio');
-    // Aspetta che l'ack di Bob sia già partito e arrivato: da qui in poi Bob deve restare zitto.
     await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'tutto confermato');
     await quiet(100);
 
-    // Bob non deve rispondere a nulla di ciò che gli viene rimandato.
     const bClient = (bob.m as unknown as { client: { send: (...a: unknown[]) => boolean } }).client;
     const bSend = bClient.send.bind(bClient);
     let bobSends = 0;
@@ -301,18 +281,15 @@ describe('ripristino della sessione', () => {
     };
     const before = bob.m.getContact(alice.m.fingerprint)!.lastResyncTs;
     const intruder = await rawClient(server);
-    // La richiesta di ripristino (il primo invio) ripresentata: ignorata, Bob non risponde nulla.
     intruder.send(bob.m.fingerprint, wire[0]!);
     await quiet(500);
     expect(bobSends).toBe(0);
     expect(bob.m.getContact(alice.m.fingerprint)!.lastResyncTs).toBe(before);
-    // Tutto il resto ripresentato: i messaggi già visti non si duplicano (al massimo si riconfermano).
     for (const payload of wire.slice(1)) intruder.send(bob.m.fingerprint, payload);
     await quiet(500);
     intruder.stop();
     expect(bob.m.getContact(alice.m.fingerprint)!.lastResyncTs).toBe(before);
 
-    // La sessione corrente è quella di prima: la conversazione prosegue senza intoppi.
     await alice.m.sendText(bob.m.fingerprint, 'ancora');
     await bob.m.sendText(alice.m.fingerprint, 'ricevuto');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).includes('ancora'), 'ancora');

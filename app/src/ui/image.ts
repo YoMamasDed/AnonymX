@@ -1,12 +1,3 @@
-/**
- * Prepara una foto per il profilo: ritaglio, ridimensionamento e ricompressione
- * fino a stare nel limite del protocollo (30 KB).
- *
- * Passare dal canvas ha un effetto utile per la privacy: l'immagine viene
- * ricodificata da zero, quindi si perdono tutti i metadati (posizione GPS,
- * data, modello del telefono, miniature incorporate).
- */
-
 import { UserError } from '../domain/engine';
 import { LIMITS } from '../domain/types';
 
@@ -37,7 +28,6 @@ export async function prepareImage(file: File, slot: 'pfp' | 'banner'): Promise<
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new UserError('Elaborazione delle immagini non disponibile.');
-      // "cover": riempie l'area ritagliando al centro.
       const ratio = Math.max(w / bitmap.width, h / bitmap.height);
       const sw = w / ratio;
       const sh = h / ratio;
@@ -46,7 +36,6 @@ export async function prepareImage(file: File, slot: 'pfp' | 'banner'): Promise<
       for (const type of ['image/webp', 'image/jpeg'] as const) {
         for (const quality of [0.86, 0.72, 0.58, 0.44, 0.3]) {
           const blob = await toBlob(canvas, type, quality);
-          // Se il browser non sa codificare quel formato restituisce un PNG: si passa al successivo.
           if (!blob || blob.type !== type) break;
           if (blob.size <= LIMITS.imageBytes - 256) return { data: new Uint8Array(await blob.arrayBuffer()), mime: type };
         }

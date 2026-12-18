@@ -106,7 +106,6 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-/** Renderizza testo di un messaggio con eventuali blocchi ```lang ... ``` in stile terminale chiuso. */
 export function RichMessageText({
   text,
   renderText,
@@ -135,7 +134,6 @@ export function RichMessageText({
   );
 }
 
-/** Modale per scrivere, testare in sandbox chiusa e condividere codice in chat/gruppo. */
 export function CodeShareModal({
   onSend,
   onClose,

@@ -1,15 +1,6 @@
-;; Oscura numeri lunghi — filtro «outgoing».
-;; Ogni sequenza di almeno 7 cifre ASCII CONSECUTIVE (senza spazi né trattini in mezzo) diventa una fila di «•» (U+2022, 3 byte UTF-8), una per cifra.
-;; Le cifre sono byte ASCII, che in UTF-8 non compaiono mai dentro caratteri più lunghi: il resto del
-;; testo si copia byte per byte senza rischio di spezzare nulla.
-;;
-;; Interfaccia dei plugin AnonymX (ABI v1): vedi docs/PLUGIN.md.
 (module
-  ;; Una pagina da 64 KiB, e non una di più (massimo dichiarato).
   (memory (export "memory") 1 1)
 
-  ;; Ingresso a 1024 (fino a 8192 byte), uscita a 16384 (fino a 32768 byte): nel caso peggiore
-  ;; 8192 cifre diventano 24576 byte.
   (func (export "input_ptr") (result i32) (i32.const 1024))
   (func (export "input_cap") (result i32) (i32.const 8192))
   (func (export "output_ptr") (result i32) (i32.const 16384))
@@ -20,7 +11,6 @@
 
   (func (export "handle") (param $hook i32) (param $len i32) (result i32)
     (local $i i32) (local $j i32) (local $o i32) (local $c i32) (local $run i32) (local $k i32) (local $changed i32)
-    ;; Solo il testo in uscita (hook 0). Per altro: «lascia com'è».
     (if (i32.ne (local.get $hook) (i32.const 0)) (then (return (i32.const -1))))
     (block $done
       (loop $next
@@ -28,7 +18,6 @@
         (local.set $c (i32.load8_u (i32.add (i32.const 1024) (local.get $i))))
         (if (call $isdigit (local.get $c))
           (then
-            ;; Misura la sequenza di cifre che comincia qui.
             (local.set $j (local.get $i))
             (block $endrun
               (loop $scan
@@ -63,7 +52,6 @@
             (local.set $o (i32.add (local.get $o) (i32.const 1)))
             (local.set $i (i32.add (local.get $i) (i32.const 1)))))
         (br $next)))
-    ;; Niente da oscurare: «lascia com'è».
     (if (i32.eqz (local.get $changed)) (then (return (i32.const -1))))
     (local.get $o))
 )

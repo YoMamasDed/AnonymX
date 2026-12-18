@@ -1,5 +1,3 @@
-/** Un Worker dei plugin vero (worker_threads) per i test: serve a provare davvero «fermare un ciclo infinito». */
-
 import { build } from 'esbuild';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,9 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export interface NodeWorkers {
   factory: WorkerFactory;
-  /** Quanti Worker sono stati creati finora (per verificare i riavvii). */
   readonly created: () => number;
-  /** Quanti sono ancora in vita. */
   readonly alive: () => number;
 }
 

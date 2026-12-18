@@ -1,24 +1,3 @@
-/**
- * Verifica della policy Zero-Log.
- *
- * "Il server non scrive nulla su disco" è la promessa centrale di AnonymX, ed è
- * anche la più facile da rompere per sbaglio: basta un `console.log` rediretto
- * su file, una dipendenza che apre una cache, un middleware di metriche.
- *
- * Cosa questi test garantiscono davvero:
- *  ✅ Il codice in `src/` non importa `fs` in nessuna forma.
- *  ✅ Nessuna funzione di scrittura di `fs` viene chiamata durante una sessione.
- *  ✅ Nessun file nuovo compare nella working directory o in /tmp.
- *  ✅ Il logger redige IP e identificatori prima dell'output.
- *
- * Cosa NON garantiscono:
- *  ❌ Che il sistema operativo non finisca in swap la memoria del processo.
- *  ❌ Che l'operatore non rediriga stderr su un file.
- *  ❌ Che il reverse proxy davanti al server non tenga un access log.
- * I primi due si affrontano in deploy (swap disabilitato, journald senza
- * storage persistente); il terzo va verificato sulla configurazione del proxy.
- */
-
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -50,8 +29,6 @@ describe('zero-log: analisi statica del sorgente', () => {
   });
 
   it('nessun modulo in src/ usa console direttamente', () => {
-    // Tutto l'output deve passare dal logger, che è l'unico punto in cui
-    // avviene la redazione. Un console.log sparso la aggira.
     const offenders: string[] = [];
     for (const file of readdirSync(SRC_DIR)) {
       if (!file.endsWith('.ts')) continue;

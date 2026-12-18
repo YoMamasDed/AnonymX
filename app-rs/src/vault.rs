@@ -1,17 +1,3 @@
-//! Archivio locale cifrato dell'account (primo traguardo del porting Rust).
-//!
-//! Gerarchia delle chiavi, come nell'app TypeScript:
-//!   password --Argon2id(sale, m=64 MiB, t=3, p=1)--> KEK (256 bit)
-//!   KEK --AES-256-GCM(nonce casuale, AAD = intestazione)--> payload JSON dell'account
-//!
-//! Nel browser restano in chiaro solo: nome utente (per trovare il record),
-//! parametri Argon2, sale, nonce e ciphertext. Password sbagliata e utente
-//! inesistente danno lo stesso errore. Non esiste recupero della password.
-//!
-//! LIMITI ONESTI: in questa tappa il payload contiene solo i dati base
-//! dell'account (nome utente, nome visualizzato, data di creazione). Contatti,
-//! messaggi e chiavi Signal arriveranno con il porting del motore.
-
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -29,11 +15,8 @@ const P_COST: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultError {
-    /// Utente inesistente oppure password sbagliata (stesso errore, per non rivelare quali utenti esistono).
     Auth,
-    /// Esiste già un account con questo nome su questo dispositivo.
     Exists,
-    /// Dati salvati danneggiati o manomessi.
     Corrupt,
 }
 
@@ -102,7 +85,6 @@ fn persist(data: &AccountData, password: &str) -> Result<(), VaultError> {
     Ok(())
 }
 
-/// Crea un nuovo account locale cifrato con la password.
 pub fn create(username: &str, password: &str, display_name: &str) -> Result<AccountData, VaultError> {
     if exists(username) {
         return Err(VaultError::Exists);
@@ -127,14 +109,12 @@ fn b64_field(v: &Value, name: &str, expect_len: Option<usize>) -> Result<Vec<u8>
     Ok(bytes)
 }
 
-/// Sblocca l'archivio dell'account. Utente inesistente e password sbagliata danno `VaultError::Auth`.
 pub fn unlock(username: &str, password: &str) -> Result<AccountData, VaultError> {
     let raw = store::get(&record_key(username)).ok_or(VaultError::Auth)?;
     let v: Value = serde_json::from_str(&raw).map_err(|_| VaultError::Corrupt)?;
     if v.get("v").and_then(|x| x.as_u64()) != Some(1) || v.get("kdf").and_then(|x| x.as_str()) != Some("argon2id") {
         return Err(VaultError::Corrupt);
     }
-    // Limiti sull'intestazione: un record manomesso non deve poter causare allocazioni enormi.
     let m = v.get("m").and_then(|x| x.as_u64()).ok_or(VaultError::Corrupt)?;
     let t = v.get("t").and_then(|x| x.as_u64()).ok_or(VaultError::Corrupt)?;
     let p = v.get("p").and_then(|x| x.as_u64()).ok_or(VaultError::Corrupt)?;

@@ -1,6 +1,3 @@
-// File generato automaticamente da tools/gen-i18n.mjs — non modificare a mano.
-// Sorgente: app/src/ui/i18n.ts
-
 pub struct Lang {
     pub code: &'static str,
     pub native: &'static str,
@@ -215,7 +212,7 @@ pub static FEATURED_LANGUAGE_CODES: &[&str] = &[
     "nl",
 ];
 
-#[allow(dead_code)] // elenco completo delle chiavi, utile per controlli e strumenti esterni
+#[allow(dead_code)]
 pub static I18N_KEYS: &[&str] = &[
     "lang.title",
     "lang.subtitle",

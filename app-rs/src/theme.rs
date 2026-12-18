@@ -1,7 +1,3 @@
-//! Tema: stessi preset e stesse regole dell'app TypeScript. Un tema è solo
-//! dati (colori esadecimali e numeri limitati), validati in modo rigido anche
-//! quando arriva da un JSON incollato dall'utente.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::JsCast;
@@ -63,8 +59,6 @@ pub fn presets() -> Vec<Theme> {
     ]
 }
 
-// ───────────────────────────── Colori ─────────────────────────────
-
 pub fn is_hex(v: &str) -> bool {
     v.len() == 7 && v.starts_with('#') && v[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -82,7 +76,6 @@ fn to_hex(rgb: [f64; 3]) -> String {
     format!("#{}{}{}", h(rgb[0]), h(rgb[1]), h(rgb[2]))
 }
 
-/// Mescola `a` verso `b` della frazione `t` (0..1).
 pub fn mix(a: &str, b: &str, t: f64) -> String {
     let (Some(x), Some(y)) = (hex_to_rgb(a), hex_to_rgb(b)) else {
         return a.to_string();
@@ -114,7 +107,6 @@ pub fn contrast_ratio(a: &str, b: &str) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// Nero o bianco, quello che si legge meglio sopra `bg`.
 pub fn readable_on(bg: &str) -> String {
     if contrast_ratio(bg, "#000000") >= contrast_ratio(bg, "#FFFFFF") {
         "#000000".into()
@@ -127,7 +119,6 @@ pub fn is_light(t: &Theme) -> bool {
     luminance(&t.bg) > 0.4
 }
 
-/// Un colore intermedio tra sfondo e testo che si legge (≥ `min`:1) anche sulle superfici più chiare/scure.
 pub fn muted_text(bg: &str, text: &str, min: f64) -> String {
     let worst = mix(bg, text, 0.15);
     let mut t = 0.55;
@@ -141,7 +132,6 @@ pub fn muted_text(bg: &str, text: &str, min: f64) -> String {
     text.to_string()
 }
 
-/// L'accento usato come testo: se non contrasta abbastanza, si avvicina al colore del testo.
 pub fn accent_text(bg: &str, accent: &str, text: &str, min: f64) -> String {
     let worst = mix(bg, text, 0.15);
     let mut t = 0.0;
@@ -205,9 +195,6 @@ pub fn apply_theme(t: &Theme) {
     }
 }
 
-// ───────────────────────────── Validazione e salvataggio ─────────────────────────────
-
-/// Ripulisce un nome: via caratteri di controllo e bidirezionali (che falsificano ciò che si legge).
 pub fn clean_name(raw: &str, max_chars: usize) -> String {
     raw.chars()
         .filter(|c| {
@@ -229,7 +216,6 @@ fn valid_id(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Accetta soltanto un tema ben formato; qualunque altra cosa è scartata. Nessun campo extra passa.
 pub fn parse_theme(raw: &Value) -> Option<Theme> {
     let o = raw.as_object()?;
     let name = clean_name(o.get("name")?.as_str()?, 40);

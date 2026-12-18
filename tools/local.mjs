@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * AnonymX in locale, con un solo comando: server di segnalazione + app, sullo stesso indirizzo.
- *
- *   node tools/local.mjs                  → http://localhost:8080
- *   node tools/local.mjs --port 9000
- *   node tools/local.mjs --dist app/dist  → forza la vecchia app TypeScript (default: app-rs/dist se compilata)
- *
- * Serve a provare l'app sul proprio computer (Windows, macOS, Linux): `localhost` conta come contesto sicuro,
- * quindi crittografia, installazione come app e microfono funzionano anche senza HTTPS.
- *
- * Cosa NON è: un server di produzione. Ascolta solo su questo computer (non è raggiungibile da altri dispositivi),
- * non ha TLS e non ha il relay TURN: senza TURN, foto/video e chiamate con un semplice «Amico» non partono (restano
- * disponibili i collegamenti diretti tra «Amici Fidati» sullo stesso computer o rete). Per usarlo davvero da più
- * dispositivi segui deploy/README.md.
- *
- * Non scrive nulla su disco e nessun log: tutto vive in memoria finché il processo gira (Ctrl+C per fermarlo).
- * Per provare il TURN imposta ANONYMX_TURN_SECRET e ANONYMX_TURN_URIS nell'ambiente: vengono passati al server.
- */
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -37,7 +19,6 @@ const portIndex = args.indexOf('--port');
 const port = portIndex >= 0 ? Number(args[portIndex + 1]) : 8080;
 if (!Number.isInteger(port) || port < 1 || port > 65535) fail('--port deve essere un numero tra 1 e 65535.');
 
-// Quale frontend servire: --dist <cartella>, altrimenti la build Rust/WASM se c'è, altrimenti la vecchia app TypeScript.
 const distIndex = args.indexOf('--dist');
 const appDist = distIndex >= 0
   ? path.resolve(process.cwd(), args[distIndex + 1] ?? '')
@@ -66,7 +47,6 @@ const [{ loadConfig, ConfigError }, { SignalingServer }, { createLogger }, { sta
 
 let config;
 try {
-  // In locale l'audience non è fissata: l'app si può aprire sia da localhost sia da 127.0.0.1.
   config = loadConfig({ ...process.env, NODE_ENV: 'development', ANONYMX_HOST: '127.0.0.1', ANONYMX_PORT: '0', ANONYMX_AUDIENCE: '' });
 } catch (e) {
   if (e instanceof ConfigError) fail(`Configurazione non valida: ${e.message}`);

@@ -1,24 +1,13 @@
-/**
- * Gruppi & Spazi cifrati end-to-end.
- *
- * Il server di segnalazione non conosce né l'esistenza dei gruppi né i loro
- * membri o canali: ogni evento di gruppo viaggia dentro buste Signal pairwise
- * verso gli altri partecipanti. Tutti i permessi (ruoli, canali annunci,
- * moderazione, revisione dello stato) vengono verificati in ricezione.
- */
-
 import { cleanText } from './sanitize.js';
 
 export type GroupRole = 'owner' | 'admin' | 'mod' | 'member';
 export type GroupChannelKind = 'text' | 'announcements' | 'forum';
 
 export interface GroupMember {
-  /** Fingerprint di rete del membro. */
   id: string;
   name: string;
   role: GroupRole;
   joinedAt: number;
-  /** Etichetta personalizzata visibile accanto al nome (es. "Design", "Dev"). */
   customRole?: string;
 }
 
@@ -27,9 +16,7 @@ export interface GroupChannel {
   name: string;
   topic: string;
   kind: GroupChannelKind;
-  /** Intervallo minimo tra due messaggi dello stesso membro (0 = spento). */
   slowmodeSec: number;
-  /** Messaggi a scomparsa in secondi (0 = spento). */
   ttlSec: number;
   pinnedIds: string[];
   unread: number;
@@ -40,7 +27,6 @@ export interface GroupChannel {
 export interface GroupPollOption {
   id: string;
   text: string;
-  /** Fingerprint di chi ha votato questa opzione. */
   votes: string[];
 }
 
@@ -70,7 +56,6 @@ export interface GroupMessage {
   replyTo?: GroupReplyRef;
   editedAt?: number;
   deleted?: boolean;
-  /** emoji -> fingerprint dei membri che hanno reagito. */
   reactions: Record<string, string[]>;
   poll?: GroupPoll;
   expiresAt?: number;
@@ -93,8 +78,6 @@ export interface Group {
   nextSeq: number;
   muted: boolean;
 }
-
-// ───────────────────────────── Limiti e costanti ─────────────────────────────
 
 export const GROUP_LIMITS = {
   maxNameChars: 60,
@@ -179,8 +162,6 @@ export function sanitizeChannelSlug(raw: string): string {
     .slice(0, GROUP_LIMITS.maxChannelNameChars);
   return cleaned || 'generale';
 }
-
-// ───────────────────────────── Pacchetti sul filo ─────────────────────────────
 
 export interface WireGroupChannel {
   id: string;

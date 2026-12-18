@@ -1,13 +1,3 @@
-/**
- * Prova completa nel browser: due utenti con l'app VERA (build in dist/), server di segnalazione
- * REALE e server TURN REALE (coturn) su loopback. Microfono finto di Chromium.
- *
- *   node e2e/media.mjs [cartella-schermate]
- *
- * Copre: foto, nota vocale, video, file (livello Amico Fidato), chiamata vocale, rifiuto, e —
- * soprattutto — che tra Amici tutto passi dal relay TURN e tra Amici Fidati in modo diretto.
- */
-
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
@@ -20,7 +10,6 @@ const OUT = process.argv[2] ?? null;
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
 void acceptDisclaimer;
 
-// VIEWPORT=390x844 node e2e/media.mjs  → stessa prova con le dimensioni di un telefono.
 const [VW, VH] = (process.env.VIEWPORT ?? '1280x800').split('x').map(Number);
 const MOBILE = VW < 700;
 const require = createRequire(import.meta.url);
@@ -35,9 +24,8 @@ const snap = async (page, name) => {
   if (OUT) await shot(page, OUT, `${MOBILE ? 'm-' : ''}${name}`);
 };
 
-/** Controllo di accessibilità automatico (axe-core) sullo stato attuale della pagina. */
 async function axeCheck(page, label) {
-  await sleep(450); // lascia finire le animazioni di comparsa: a metà dissolvenza i colori sarebbero falsati
+ await sleep(450);
   await page.evaluate(axeSource);
   const violations = await page.evaluate(async () => {
     // eslint-disable-next-line no-undef
@@ -46,8 +34,6 @@ async function axeCheck(page, label) {
   });
   check(`accessibilità (axe): ${label}`, violations.length === 0, violations.map((v) => `${v.id}(${v.nodes}) ${v.targets.join(' | ')} — ${v.summary}`).join(' ;; '));
 }
-
-// ───────────── un PNG vero, senza dipendenze ─────────────
 
 const CRC = (() => {
   const t = new Uint32Array(256);
@@ -99,9 +85,6 @@ const pseudo = (n, seed = 3) => {
   return out;
 };
 
-// ───────────── azioni sull'interfaccia ─────────────
-
-/** Sul telefono le schermate si sostituiscono a vicenda: per tornare all'elenco serve «Indietro». */
 const backToList = async (page) => {
   if (MOBILE) await page.getByRole('button', { name: 'Indietro' }).first().click();
 };
@@ -121,7 +104,6 @@ async function befriend(alice, bob) {
   await alice.page.waitForSelector('.chat');
 }
 
-/** Dalla chat: apre la scheda del contatto, imposta il livello (e la verifica, se serve) e torna alla chat. */
 async function setLevel(page, label) {
   await page.getByRole('button', { name: /Scheda del contatto/ }).first().click();
   await page.getByRole('radio', { name: label, exact: true }).waitFor();
@@ -146,7 +128,6 @@ const pcStats = (page) =>
       try {
         policies.push(pc.getConfiguration().iceTransportPolicy);
       } catch {
-        // chiusa
       }
       if (pc.connectionState === 'closed') continue;
       const report = await pc.getStats();
@@ -192,7 +173,6 @@ async function callCycle(from, to, label, { hangupBy = 'to', holdMs = 3000, expe
   check(`${label}: tipo di collegamento ${expectPair}`, expectPair === 'relay' ? [a, b].every((s) => s.pairs.length > 0 && s.pairs.every(([l, r]) => l === 'relay' && r === 'relay')) : [a, b].every((s) => s.pairs.length > 0 && s.pairs.every(([l, r]) => l !== 'relay' && r !== 'relay')), JSON.stringify([a.pairs, b.pairs]));
   check(`${label}: policy ICE del browser = ${expectPair === 'relay' ? 'relay' : 'all'}`, [a, b].every((s) => s.policies.length > 0 && s.policies.every((p) => p === (expectPair === 'relay' ? 'relay' : 'all'))), JSON.stringify([a.policies, b.policies]));
 
-  // Muto
   const mute = from.page.getByRole('button', { name: 'Spegni il microfono' });
   await mute.click();
   await from.page.getByRole('button', { name: 'Riattiva il microfono' }).waitFor();
@@ -234,7 +214,6 @@ try {
   await alice.page.getByRole('button', { name: 'Chiamata vocale', exact: true }).waitFor({ timeout: 15_000 });
   check('livello Amico impostato da entrambi: il pulsante di chiamata è attivo', await alice.page.getByRole('button', { name: 'Chiamata vocale', exact: true }).isEnabled());
 
-  // ───────────── foto ─────────────
   await alice.page.locator('input[type=file][accept*="image/jpeg"]').setInputFiles({ name: 'gita.png', mimeType: 'image/png', buffer: makePng(800, 600) });
   await alice.page.locator('.bubble-media img').first().waitFor({ timeout: 15_000 });
   await bob.page.locator('.bubble-media img').first().waitFor({ timeout: 30_000 });
@@ -250,7 +229,6 @@ try {
   await axeCheck(bob.page, 'foto a schermo intero');
   await bob.page.getByRole('button', { name: 'Chiudi', exact: true }).last().click();
 
-  // ───────────── nota vocale ─────────────
   await alice.page.getByRole('button', { name: 'Registra una nota vocale' }).click();
   await alice.page.getByRole('button', { name: 'Invia la nota vocale' }).waitFor();
   await snap(alice.page, 'recording-alice');
@@ -270,7 +248,6 @@ try {
   await axeCheck(bob.page, 'nota vocale in riproduzione');
   await bob.page.getByRole('button', { name: 'Metti in pausa la nota vocale' }).click();
 
-  // ───────────── video (con avviso sui metadati) ─────────────
   const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), pseudo(20_000, 8)]);
   await alice.page.getByRole('button', { name: 'Allega', exact: true }).click();
   await snap(alice.page, 'attach-menu-friend');
@@ -292,10 +269,8 @@ try {
   check('video: dopo «Scarica» è pronto', true);
   await axeCheck(bob.page, 'video scaricato');
 
-  // ───────────── chiamate tra Amici (relay) ─────────────
   await callCycle(alice, bob, 'amici', { hangupBy: 'to', expectPair: 'relay' });
 
-  // Rifiuto
   await bob.page.getByRole('button', { name: 'Chiamata vocale', exact: true }).click();
   const dlg = alice.page.getByRole('dialog', { name: 'Chiamata in arrivo' });
   await dlg.waitFor({ timeout: 20_000 });
@@ -305,7 +280,6 @@ try {
   check('chiamata rifiutata: entrambi lo vedono nella chat', true);
   await bob.page.locator('.call-bar').waitFor({ state: 'detached', timeout: 5_000 });
 
-  // ───────────── Amico Fidato: file e collegamento diretto ─────────────
   await setLevel(alice.page, 'Amico Fidato');
   await setLevel(bob.page, 'Amico Fidato');
   await alice.page.getByRole('button', { name: 'Allega', exact: true }).click();
@@ -331,7 +305,6 @@ try {
   await snap(bob.page, 'file-bob');
   await axeCheck(bob.page, 'file ricevuto');
 
-  // File eseguibile: avviso
   const chooser3 = alice.page.waitForEvent('filechooser');
   await alice.page.getByRole('button', { name: 'Allega', exact: true }).click();
   await alice.page.getByRole('menuitem', { name: /^File/ }).click();
@@ -342,7 +315,6 @@ try {
   await snap(bob.page, 'file-exe-bob');
   await axeCheck(bob.page, 'file eseguibile con avviso');
 
-  // Chiamata diretta
   await callCycle(alice, bob, 'fidati', { hangupBy: 'from', expectPair: 'direct' });
   await snap(alice.page, 'chat-alice-final');
   await axeCheck(alice.page, 'chat del mittente a fine prova');

@@ -1,22 +1,3 @@
-/**
- * Trasferimento di un allegato su un canale dati P2P.
- *
- * È il DESTINATARIO a chiedere ("pull"): il mittente non spinge mai nulla a chi non l'ha
- * voluto, e chi riceve decide quando spendere banda e disco.
- *
- * Fotogrammi (un messaggio del canale = un fotogramma, ≤ 16 KiB, così funzionano in tutti i browser):
- *
- *   destinatario → mittente   GET  = 0x01 ‖ tid(utf8)
- *   mittente → destinatario   DATA = 0x02 ‖ byte…      (ripetuto)
- *                             END  = 0x03              (tutto inviato)
- *                             ERR  = 0x04 ‖ codice(utf8)
- *   destinatario → mittente   DONE = 0x05              (ricevuto e verificato)
- *
- * Integrità: dimensione e SHA-256 sono annunciati nell'offerta, che viaggia nel canale E2EE di
- * Signal; chi riceve verifica entrambi a fine corsa (BlobWriter.finish). Il canale stesso è
- * già autenticato e cifrato da DTLS, la cui impronta è nell'SDP scambiato in E2EE.
- */
-
 import { fromUtf8, utf8 } from '../core/bytes.js';
 import type { DataLink } from './rtc.js';
 
@@ -26,7 +7,6 @@ const END = 3;
 const ERR = 4;
 const DONE = 5;
 
-/** Byte utili per fotogramma (più il byte di tipo = 16 KiB). */
 export const FRAME_PAYLOAD = 16 * 1024 - 1;
 
 export type ServeError = 'notfound' | 'denied' | 'busy' | 'failed';
@@ -49,22 +29,15 @@ export interface BlobSource {
 
 export interface BlobSink {
   write(data: Uint8Array): Promise<void>;
-  /** Verifica finale (dimensione, hash…). Lancia se non va bene. */
   finish(): Promise<void>;
 }
 
 export interface TransferOptions {
   onProgress?: (bytes: number) => void;
-  /** Millisecondi senza alcun fotogramma dopo i quali ci si arrende. */
   idleMs?: number;
   signal?: AbortSignal;
 }
 
-/**
- * Coda di fotogrammi con attesa: trasforma il callback del canale in qualcosa che si può `await`.
- * Ha un TETTO di byte in attesa: un'altra parte che inonda il canale (fuori dal protocollo) non deve poter
- * far crescere la memoria della scheda; oltre il tetto la coda si svuota e chi la legge riceve un errore.
- */
 class FrameQueue {
   private items: Uint8Array[] = [];
   private queuedBytes = 0;
@@ -137,9 +110,7 @@ function frame(type: number, body: Uint8Array = new Uint8Array(0)): Uint8Array {
   return out;
 }
 
-/** Byte che il mittente si aspetta di ricevere mentre serve: solo richiesta e conferma, pochi byte. */
 const SERVE_QUEUE_BYTES = 64 * 1024;
-/** Margine oltre la dimensione annunciata (intestazioni dei fotogrammi, END): il resto è fuori protocollo. */
 const PULL_QUEUE_SLACK = 256 * 1024;
 
 function listen(link: DataLink, maxBytes: number): FrameQueue {
@@ -149,10 +120,6 @@ function listen(link: DataLink, maxBytes: number): FrameQueue {
   return q;
 }
 
-/**
- * Lato del mittente: aspetta la richiesta, risolve il `tid` in un contenuto e lo invia.
- * `lookup` può rifiutare (non trovato, non permesso…): in quel caso il destinatario riceve ERR.
- */
 export async function serveOverLink(
   link: DataLink,
   lookup: (tid: string) => Promise<BlobSource | ServeError>,
@@ -186,16 +153,11 @@ export async function serveOverLink(
   }
   if (sent !== found.size) throw new TransferError('dimensione dell\'allegato incoerente', 'protocol');
   await link.send(frame(END));
-  // Il destinatario conferma dopo aver verificato l'hash. Se il canale cade prima, pazienza.
   const done = await q.next(idleMs, options.signal);
   if (done[0] === ERR) throw new TransferError('il destinatario ha respinto il contenuto', 'remote');
   if (done[0] !== DONE) throw new TransferError('conferma inattesa', 'protocol');
 }
 
-/**
- * Lato del destinatario: chiede il contenuto e lo versa in `sink`. Ritorna a verifica avvenuta.
- * Non si fida del mittente: scarta qualsiasi byte oltre la dimensione annunciata.
- */
 export async function pullOverLink(
   link: DataLink,
   request: { tid: string; size: number },
@@ -205,8 +167,6 @@ export async function pullOverLink(
   try {
     await pull(link, request, sink, options);
   } catch (e) {
-    // Avvisa il mittente: così non resta ad aspettare fino alla scadenza. (Se il canale è già
-    // caduto, o l'errore viene da lui, non c'è nessuno da avvisare: l'invio fallisce in silenzio.)
     const fromRemote = e instanceof TransferError && (e.code === 'remote' || e.code === 'closed');
     if (!fromRemote) await link.send(frame(ERR, utf8('failed'))).catch(() => undefined);
     throw e;
@@ -223,7 +183,6 @@ async function pull(
   const q = listen(link, request.size + PULL_QUEUE_SLACK + Math.ceil(request.size / 1024) * 2);
   await link.send(frame(GET, utf8(request.tid)));
   let received = 0;
-  // Le scritture sull'archivio sono più lente della rete: si accodano e restano in ordine.
   let writes: Promise<void> = Promise.resolve();
   let failure: unknown = null;
   for (;;) {
@@ -251,7 +210,6 @@ async function pull(
       try {
         code = fromUtf8(f.subarray(1)).slice(0, 20);
       } catch {
-        // codice illeggibile
       }
       throw new TransferError(`il mittente ha risposto: ${code}`, 'remote');
     }

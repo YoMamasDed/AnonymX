@@ -34,7 +34,6 @@ const mk = async (name: string, options: PeerOptions = {}): Promise<Peer> => {
 
 type Level = 'unknown' | 'friend' | 'trusted';
 
-/** Due utenti che si concedono a vicenda `level` (e lo sanno). */
 async function pair(level: Level, a: PeerOptions = {}, b: PeerOptions = {}): Promise<{ alice: Peer; bob: Peer }> {
   const alice = await mk('Alice', a);
   const bob = await mk('Bob', b);
@@ -54,13 +53,11 @@ async function grant(a: Peer, b: Peer, level: Level): Promise<void> {
   await waitUntil(() => a.m.getContact(b.m.fingerprint)!.levelTheyGive === level && b.m.getContact(a.m.fingerprint)!.levelTheyGive === level, 'livelli noti a entrambi');
 }
 
-/** Le righe di sistema della chat che riguardano le chiamate (es. «Chiamata vocale · 0:03»). */
 const lines = async (p: Peer, withFp: string): Promise<string[]> =>
   (await p.m.getMessages(withFp, { limit: 100 })).filter((m) => m.kind === 'system' && /hiamata/.test(m.text)).map((m) => m.text);
 const waitCall = (p: Peer, state: string | null, what: string, timeoutMs = 8000) => waitUntil(() => (p.m.callInfo()?.state ?? null) === state, what, timeoutMs);
 const audio = () => net.created.filter((c) => c.kind === 'audio');
 
-/** Una chiamata già in corso tra due Amici. */
 async function activeCall(level: Level = 'friend', a: PeerOptions = {}, b: PeerOptions = {}): Promise<{ alice: Peer; bob: Peer }> {
   const { alice, bob } = await pair(level, a, b);
   await alice.m.startCall(bob.m.fingerprint);
@@ -81,7 +78,6 @@ describe('chiamate vocali: il percorso normale', () => {
     expect(bob.m.callInfo()).toMatchObject({ dir: 'in', contactId: alice.m.fingerprint, muted: false });
     await waitCall(alice, 'ringing', 'Alice vede che squilla');
     expect(alice.m.callInfo()).toMatchObject({ dir: 'out', contactId: bob.m.fingerprint });
-    // Prima di rispondere Bob non ha toccato né il microfono né la rete: esiste solo la sessione di chi chiama.
     expect(audio().map((c) => c.role)).toEqual(['offerer']);
 
     await bob.m.acceptCall();
@@ -89,14 +85,12 @@ describe('chiamate vocali: il percorso normale', () => {
     expect(bob.m.callInfo()?.state).toBe('active');
     expect(bob.m.callInfo()?.activeSince).toBeTypeOf('number');
 
-    // Di default la chiamata è diretta tra i due dispositivi (nessun relay TURN).
     expect(audio().map((c) => c.role).sort()).toEqual(['answerer', 'offerer']);
     for (const c of audio()) {
       expect(c.config.policy).toBe('all');
       expect(c.config.servers).toEqual([]);
     }
 
-    // Silenzia: lo stato lo dice e la sessione muta il microfono.
     bob.m.setCallMuted(true);
     expect(bob.m.callInfo()?.muted).toBe(true);
     expect(audio().find((c) => c.role === 'answerer')!.session.muted).toBe(true);
@@ -118,20 +112,17 @@ describe('chiamate vocali: il percorso normale', () => {
     const { alice, bob } = await activeCall();
     await expect(alice.m.startCall(bob.m.fingerprint)).rejects.toThrow(/già in una chiamata/);
     await expect(bob.m.startCall(alice.m.fingerprint)).rejects.toThrow(UserError);
-    // Rifiutare/accettare senza nulla che squilli non fa niente di strano.
     bob.m.declineCall();
     expect(bob.m.callInfo()?.state).toBe('active');
     await expect(bob.m.acceptCall()).rejects.toThrow(/Nessuna chiamata/);
     bob.m.hangupCall();
     await waitCall(alice, null, 'Alice vede la fine');
     expect(bob.m.callInfo()).toBeNull();
-    // Riagganciare quando non c'è nulla è innocuo.
     bob.m.hangupCall();
   });
 
   it('se uno dei due sparisce (rete, app chiusa) la chiamata si chiude anche per l\'altro', async () => {
     const { alice, bob } = await activeCall();
-    // La sessione dell'altro cade senza alcun messaggio: lo scopre solo il collegamento audio.
     audio().find((c) => c.role === 'offerer')!.session.close();
     await waitCall(bob, null, 'Bob si accorge che il collegamento è caduto');
     await waitUntil(async () => (await lines(bob, alice.m.fingerprint)).some((l) => /^Chiamata vocale/.test(l)), 'riga di chiusura');
@@ -197,7 +188,6 @@ describe('chiamate vocali: esiti diversi da una conversazione', () => {
   });
 
   it('se l\'altro non ha l\'app aperta la chiamata squilla fino allo scadere, senza rivelarlo prima', async () => {
-    // Il server non dice se il destinatario è online: l'esito arriva solo dal timeout dello squillo.
     const { alice, bob } = await pair('friend', { callRingMs: 400 });
     bob.m.stop();
     await quiet(200);
@@ -226,12 +216,10 @@ describe('chiamate vocali: esiti diversi da una conversazione', () => {
     await waitCall(alice, null, 'Alice sente «occupato»');
     await waitUntil(async () => (await lines(alice, bob.m.fingerprint)).length === 1, 'riga di Alice');
     expect((await lines(alice, bob.m.fingerprint))[0]).toMatch(/in un.altra chiamata/);
-    // La chiamata in corso è intatta, e Bob trova traccia del tentativo di Alice.
     expect(bob.m.callInfo()).toMatchObject({ state: 'active', contactId: carol.m.fingerprint });
     await waitUntil(async () => (await lines(bob, alice.m.fingerprint)).length === 1, 'riga di Bob');
     expect(await lines(bob, alice.m.fingerprint)).toEqual(['Chiamata persa']);
     expect(bob.m.getContact(alice.m.fingerprint)!.unread).toBe(1);
-    // Bob non ha aperto alcuna sessione audio per Alice: solo quella con Carol.
     expect(audio().filter((c) => c.role === 'answerer')).toHaveLength(1);
   });
 
@@ -263,7 +251,7 @@ describe('chiamate vocali: guasti', () => {
     await expect(alice.m.startCall(bob.m.fingerprint)).rejects.toThrow(/microfono/);
     expect(alice.m.callInfo()).toBeNull();
     await quiet(300);
-    expect(bob.m.callInfo()).toBeNull(); // nessuna offerta è partita
+ expect(bob.m.callInfo()).toBeNull();
     expect(await lines(alice, bob.m.fingerprint)).toEqual([]);
     net.micError = null;
 
@@ -295,7 +283,7 @@ describe('chiamate vocali: guasti', () => {
     const { alice, bob } = await pair('friend');
     await alice.m.startCall(bob.m.fingerprint);
     await waitCall(bob, 'ringing', 'Bob sente squillare');
-    net.nextMedia = 'm=video 9 UDP/TLS/RTP/SAVPF 96'; // la prossima SDP prodotta (la risposta di Bob) ha un video
+ net.nextMedia = 'm=video 9 UDP/TLS/RTP/SAVPF 96';
     await expect(bob.m.acceptCall()).rejects.toThrow(UserError);
     await waitCall(alice, null, 'Alice ha chiuso');
     await waitUntil(async () => (await lines(alice, bob.m.fingerprint)).length === 1, 'riga di Alice');
@@ -305,7 +293,7 @@ describe('chiamate vocali: guasti', () => {
 
   it('senza WebRTC sul dispositivo lo dice chiaramente; e un\'offerta ricevuta non fa squillare nulla', async () => {
     const alice = await mk('Alice');
-    const bob = await makePeer(server, 'Bob'); // nessun `rtc`
+ const bob = await makePeer(server, 'Bob');
     peers.push(bob);
     await befriend(alice, bob);
     await grant(alice, bob, 'friend');
@@ -331,11 +319,10 @@ describe('chiamate vocali: livelli, politica ICE e offerte non valide', () => {
 
   it('i livelli sono per direzione: chi non ti concede le chiamate non può essere chiamato, ma può chiamare chi gliele concede', async () => {
     const { alice, bob } = await pair('unknown');
-    // Bob considera Alice un'Amica; Alice considera Bob solo un Conoscente.
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
     await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'friend', 'Alice sa che Bob la considera Amica');
-    await expect(bob.m.startCall(alice.m.fingerprint)).rejects.toThrow(/Amico/); // Alice non concede nulla a Bob
-    await alice.m.startCall(bob.m.fingerprint); // Bob concede le chiamate ad Alice
+ await expect(bob.m.startCall(alice.m.fingerprint)).rejects.toThrow(/Amico/);
+ await alice.m.startCall(bob.m.fingerprint);
     await waitCall(bob, 'ringing', 'Bob sente squillare');
     bob.m.declineCall();
     await waitCall(alice, null, 'Alice vede il rifiuto');
@@ -379,7 +366,6 @@ describe('chiamate vocali: livelli, politica ICE e offerte non valide', () => {
     await alice.m.startCall(bob.m.fingerprint);
     await waitCall(bob, 'ringing', 'Bob sente Alice');
     const sid = bob.m.callInfo()!.sid;
-    // Carol conosce (per ipotesi) l'identificativo e prova a chiudere la chiamata di Alice.
     await forgeSend(carol, bob.m.fingerprint, { k: 'rtc', sid, p: 'call', op: 'end', why: 'hangup' });
     await quiet(500);
     expect(bob.m.callInfo()).toMatchObject({ state: 'ringing', contactId: alice.m.fingerprint });

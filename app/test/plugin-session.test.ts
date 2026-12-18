@@ -32,7 +32,6 @@ afterEach(async () => {
 });
 afterAll(() => undefined);
 
-// Nessun collegamento al server: qui interessa solo l'archivio.
 const service = (): AccountService => new AccountService({ serverUrl: 'ws://127.0.0.1:9/ws', argon2: FAST, autoStart: false });
 const hostFor = (s: Session): PluginHost => {
   const host = new PluginHost({ store: s.pluginStore(), createRunner: () => new WorkerRunner(workers.factory) });
@@ -111,10 +110,10 @@ describe('plugin e account', () => {
       new TextEncoder().encode('Oscura numeri lunghi'),
       new TextEncoder().encode('tramonto'),
       new TextEncoder().encode('#FF5E6C'),
-      numeri.wasm!.subarray(0, 24), // l'inizio del modulo (intestazione + tipi)
+ numeri.wasm!.subarray(0, 24),
       new TextEncoder().encode(Buffer.from(numeri.wasm!).toString('base64').slice(0, 24)),
     ];
-    expect(contains(new TextEncoder().encode('xx oscura-numeri yy'), needles[0]!)).toBe(true); // controllo: la ricerca funziona
+ expect(contains(new TextEncoder().encode('xx oscura-numeri yy'), needles[0]!)).toBe(true);
     for (const needle of needles) {
       for (const chunk of dump) expect(contains(chunk, needle), `trovato «${Buffer.from(needle).toString('latin1').slice(0, 24)}» in chiaro`).toBe(false);
     }

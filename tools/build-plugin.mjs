@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Costruisce un file `.axplugin` da una cartella di sorgenti:
- *
- *   node tools/build-plugin.mjs plugins/examples/oscura-numeri [--out plugins/dist]
- *
- * La cartella contiene `plugin.json` (i metadati, senza il campo «wasm») e, per i filtri,
- * `module.wat` (WebAssembly in forma testuale) oppure `module.wasm` già compilato.
- * Per i temi basta `plugin.json`. Il WAT si compila con `wabt` (dipendenza di sviluppo di app/).
- */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -31,7 +22,6 @@ export async function buildPlugin(dir) {
     wasm = await readFile(path.join(dir, 'module.wasm'));
   }
   const out = { ...meta, wasm: wasm.toString('base64') };
-  // Il campo «wasm» in coda: il resto del file si legge a occhio.
   const { wasm: w, ...rest } = out;
   return { id: meta.id, text: `${JSON.stringify({ ...rest, wasm: w }, null, 2)}\n`, wasm };
 }

@@ -1,16 +1,3 @@
-/**
- * Entrypoint del Worker Cloudflare per il signaling server di AnonymX.
- *
- *  - Richieste HTTP senza upgrade WebSocket → 426 (nessun health check, nessuna
- *    pagina: ogni endpoint in più è superficie d'attacco e fuga di metadati).
- *  - Origin non in elenco → 403 (igiene: impedisce che pagine arbitrarie usino il
- *    server come relay gratuito; l'autenticazione resta crittografica).
- *  - Upgrade WebSocket → inoltrato all'UNICA istanza del Durable Object
- *    `SignalingRoomDO`, che tiene in RAM sessioni, registro e rate limit. La
- *    stanza è un attore a thread singolo: stesso modello di concorrenza del
- *    server Node, ma senza processo da mantenere.
- */
-
 import { DurableObject } from 'cloudflare:workers';
 
 import { createLogger, type LogLevel } from '../../signaling-server/src/logger.js';
@@ -32,11 +19,6 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/**
- * La stanza di signaling: una sola istanza per tutto il deployment
- * (`idFromName('global')`), così due peer connessi allo stesso servizio si
- * trovano sempre nello stesso registro.
- */
 export class SignalingRoomDO extends DurableObject<Env> {
   private readonly room: SignalingRoom;
 
@@ -46,8 +28,6 @@ export class SignalingRoomDO extends DurableObject<Env> {
     const level = (typeof env.ANONYMX_LOG_LEVEL === 'string' ? env.ANONYMX_LOG_LEVEL : 'info') as LogLevel;
     const logger = createLogger({
       level,
-      // I log del Worker non vengono conservati di default (osservabilità
-      // disattivata in wrangler.toml); restano visibili solo con `wrangler tail`.
       sink: (line) => console.log(line),
     });
     this.room = new SignalingRoom({ config, logger });

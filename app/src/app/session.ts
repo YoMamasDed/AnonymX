@@ -1,10 +1,3 @@
-/**
- * Account e sessioni: crea/apre un account standard (archivio cifrato con la
- * password), entra come ospite (solo RAM) e tiene i timer di auto-distruzione.
- *
- * Sopra questo livello c'è solo l'interfaccia; sotto, il motore dei messaggi.
- */
-
 import type { Bytes } from '../core/bytes.js';
 import { DESTRUCT_CHOICES, destroyExpiredVaults } from '../core/expiry.js';
 import { generateGuestToken, guestMaterial, normalizeGuestToken } from '../core/guest.js';
@@ -21,7 +14,6 @@ export { VaultAuthError, VaultBusyError } from '../core/vault.js';
 
 export const USERNAME_RE = /^[\p{L}\p{N}._-]{3,32}$/u;
 export const MIN_PASSWORD_LENGTH = 10;
-/** Ogni quanto si aggiorna "ultimo accesso" mentre l'app è aperta. */
 export const TOUCH_EVERY_MS = 10 * 60_000;
 
 export type DestructDays = (typeof DESTRUCT_CHOICES)[number];
@@ -31,7 +23,6 @@ export interface Credentials {
   password: string;
 }
 
-/** Problemi di una coppia nome utente/password per un NUOVO account (vuota = ok). */
 export function credentialProblems(username: string, password: string): string[] {
   const problems: string[] = [];
   const u = username.normalize('NFKC').trim();
@@ -52,19 +43,15 @@ export function credentialProblems(username: string, password: string): string[]
 
 interface AccountRecord {
   v: 1;
-  /** Seme dell'identità di rete Ed25519. Sta solo dentro l'archivio cifrato. */
   seed: Bytes;
   createdAt: number;
 }
 
 export interface AccountServiceOptions {
   serverUrl: string;
-  /** Costo di Argon2id (di norma il predefinito; i test lo abbassano). */
   argon2?: Argon2Params;
   now?: () => number;
-  /** Passati così come sono al motore (WebSocket di prova, cadenze, ecc.). */
   messenger?: Partial<Pick<MessengerInit, 'WebSocketImpl' | 'signaling' | 'tickMs' | 'ackDelayMs' | 'rtc' | 'callRingMs' | 'callConnectMs'>>;
-  /** Avvia subito la connessione al server (predefinito: sì). */
   autoStart?: boolean;
 }
 
@@ -75,7 +62,6 @@ export class AccountService {
     return this.options.now?.() ?? Date.now();
   }
 
-  /** Da chiamare all'avvio dell'app: cancella gli account locali inattivi oltre il loro limite. */
   async purgeExpired(): Promise<number> {
     return destroyExpiredVaults(this.now());
   }
@@ -105,12 +91,11 @@ export class AccountService {
       return await this.open('standard', vault, identity, displayName, input.username, null, null);
     } catch (e) {
       vault.lock();
-      await Vault.destroy(input.username); // niente account a metà
+ await Vault.destroy(input.username);
       throw e;
     }
   }
 
-  /** Nome utente inesistente e password sbagliata danno lo stesso errore (`VaultAuthError`). */
   async login(input: Credentials, onProgress?: (fraction: number) => void): Promise<Session> {
     await this.purgeExpired();
     const vault = await Vault.unlock(input.username, input.password, {
@@ -129,10 +114,6 @@ export class AccountService {
     }
   }
 
-  /**
-   * Entra come ospite. Senza token ne genera uno nuovo (da mostrare all'utente:
-   * è l'unico modo di rientrare con la stessa identità). Con un token lo riusa.
-   */
   async enterGuest(token?: string): Promise<Session> {
     let normalized: string;
     if (token === undefined) normalized = generateGuestToken();
@@ -178,9 +159,7 @@ export class Session {
     readonly kind: Kind,
     readonly messenger: Messenger,
     private readonly vault: Vault | null,
-    /** Solo account standard. */
     readonly username: string | null,
-    /** Solo ospiti: il segreto che permette di rientrare. Vive solo in RAM. */
     readonly guestToken: string | null,
     private readonly options: AccountServiceOptions,
   ) {
@@ -193,10 +172,6 @@ export class Session {
     return this.kind === 'guest';
   }
 
-  /**
-   * Dove stanno i plugin di questo account: nell'archivio cifrato. Gli ospiti non hanno un archivio
-   * persistente e i plugin sono loro vietati: per loro non esiste (`null`).
-   */
   pluginStore(): PluginStore | null {
     return this.vault ? new StoragePluginStore(this.vault) : null;
   }
@@ -205,7 +180,6 @@ export class Session {
     return this.options.now?.() ?? Date.now();
   }
 
-  /** L'ID da dare agli altri per farsi trovare. */
   get userId(): string {
     return this.messenger.userId;
   }
@@ -214,7 +188,6 @@ export class Session {
     if (this.vault && !this.closed && !this.vault.isLocked) await this.vault.touch(this.now()).catch(() => undefined);
   }
 
-  /** Giorni di inattività dopo i quali l'account si autodistrugge (0 = mai). Gli ospiti non hanno archivio. */
   async getDestructDays(): Promise<DestructDays> {
     if (!this.vault) return 0;
     const p = await this.vault.getPolicy();
@@ -238,12 +211,10 @@ export class Session {
     });
   }
 
-  /** Controlla la password prima di un'azione distruttiva. */
   async verifyPassword(password: string): Promise<boolean> {
     return this.vault ? this.vault.verifyPassword(password) : true;
   }
 
-  /** Cancella l'account da questo dispositivo: chiavi, contatti, messaggi. Irreversibile. */
   async deleteAccount(password: string): Promise<void> {
     if (!this.vault || !this.username) {
       await this.close();
@@ -255,7 +226,6 @@ export class Session {
     await Vault.destroy(username);
   }
 
-  /** Ferma tutto, dimentica le chiavi. Per gli ospiti equivale a perdere ogni dato. */
   async close(options: { keepData?: boolean } = {}): Promise<void> {
     if (this.closed) return;
     if (this.timer) clearInterval(this.timer);

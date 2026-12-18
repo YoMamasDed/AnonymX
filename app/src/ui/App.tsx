@@ -7,14 +7,12 @@ import { CallBar, IncomingCall } from './screens/Calls';
 import { Shell } from './screens/Shell';
 import { callInfo, curtainVisible, disclaimerAccepted, guestTokenNotice, language, languagePickerOpen, session } from './state';
 
-/** La tenda di privacy: copre tutto, con lo stesso colore dello sfondo. */
 function Curtain() {
   return (
     <div
       class="curtain"
       role="presentation"
       onPointerDown={() => {
-        // Ripiego: se il browser non ci avvisasse del ritorno in primo piano, un tocco la toglie.
         if (document.visibilityState === 'visible') curtainVisible.value = false;
       }}
     >
@@ -38,7 +36,6 @@ export function App() {
   const covered = curtainVisible.value;
   const token = guestTokenNotice.value;
   const call = callInfo.value;
-  // La barra della chiamata compare per ogni chiamata tranne quando sta solo squillando a noi (lì c'è la schermata di risposta).
   const callBar = phase === 'main' && !!call && !(call.dir === 'in' && call.state === 'ringing');
   return (
     <>

@@ -1,7 +1,3 @@
-/**
- * Verifica la PWA nel browser vero: installabilità (criteri di Chromium), service worker,
- * apertura senza rete e autodistruzione eseguita dal service worker.
- */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,7 +28,6 @@ try {
   await check('il service worker si registra e prende il controllo', async () => {
     const state = await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
-      // La prima volta la pagina non è ancora controllata: dopo clients.claim() lo diventa.
       for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise((r) => setTimeout(r, 100));
       return { scope: reg.scope, active: reg.active?.state, controlled: !!navigator.serviceWorker.controller, script: reg.active?.scriptURL };
     });
@@ -42,8 +37,6 @@ try {
   });
 
   await check('Chromium non trova errori di installabilità (profilo persistente, come un browser vero)', async () => {
-    // Un contesto di prova di Playwright è "in incognito" e Chromium rifiuta l'installazione per quel solo motivo:
-    // qui si usa un profilo persistente, così l'elenco degli errori deve essere vuoto.
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-pwa-'));
     const persistent = await chromium.launchPersistentContext(profile, { executablePath: CHROMIUM, headless: true, args: ['--no-sandbox'] });
     try {
@@ -128,7 +121,6 @@ try {
         return String(e.name);
       }
     });
-    // Bloccata dalla CSP (connect-src), non dal service worker: comunque non esce.
     assert.equal(r, 'TypeError');
   });
 
@@ -140,7 +132,6 @@ try {
     await go(p, '#/settings/security');
     await p.getByRole('radio', { name: '15 giorni' }).click();
     await sleep(500);
-    // Esce (blocca l'archivio), poi si "invecchia" la policy come se l'ultimo accesso fosse 20 giorni fa.
     await go(p, '#/settings');
     await p.getByRole('button', { name: 'Blocca ed esci' }).click();
     await p.waitForSelector('text=Accedi');
@@ -164,7 +155,6 @@ try {
         }),
       before[0],
     );
-    // Il service worker riceve l'ordine di controllare (lo stesso codice gira in periodicsync/activate).
     await p.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       reg.active.postMessage({ type: 'PURGE_EXPIRED' });
@@ -178,10 +168,8 @@ try {
   });
 
   await check('console pulita (nessun errore di CSP, nessun 404)', async () => {
-    // Escludo il rumore che producono le prove stesse: le richieste annullate dal ricaricamento e la fetch ostile verso un altro origine.
     const real = c.problems.filter((p) => !/ERR_ABORTED/.test(p) && !/127\.0\.0\.1:1\/x/.test(p));
     assert.deepEqual(real, []);
-    // Il blocco della CSP, invece, deve esserci stato davvero (è la prova che la difesa funziona).
     assert.ok(c.problems.some((p) => /Content Security Policy/.test(p) && /127\.0\.0\.1:1\/x/.test(p)));
   });
 } finally {

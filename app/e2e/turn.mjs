@@ -1,8 +1,3 @@
-/**
- * Un server TURN vero (coturn) su loopback, per le prove nel browser.
- * Le credenziali sono quelle «a tempo» che emette anche il server di segnalazione (REST API di coturn).
- */
-
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -60,7 +55,6 @@ export async function startTurn({ port = TURN_PORT, secret = TURN_SECRET } = {})
   };
 }
 
-/** Script da iniettare nelle pagine: registra RTCPeerConnection e flussi del microfono per poterli ispezionare. */
 export const INSTRUMENT = () => {
   window.__pcs = [];
   window.__streams = [];

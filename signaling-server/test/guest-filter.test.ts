@@ -50,7 +50,6 @@ describe('filtro anti-guest', () => {
     await new Promise((r) => setTimeout(r, 150));
 
     assert.ok(standard.frames.every((f) => f.t !== 'DELIVER'));
-    // Nessun errore: il guest non scopre di essere stato filtrato.
     assert.ok(guest.frames.every((f) => f.t !== 'RELAY_ERR'));
 
     await guest.close();
@@ -77,15 +76,12 @@ describe('filtro anti-guest', () => {
   });
 
   it('lega il flag acceptsGuests alla firma: non è modificabile senza la chiave', async () => {
-    // Il client firma un blob che include acceptsGuests. Dichiarare un valore
-    // diverso da quello firmato invalida la firma. Impedisce a un intermediario
-    // di alterare la policy di instradamento di un utente.
     const client = new TestClient();
     await client.connect(srv.port);
 
     const hello = await client.waitFor('HELLO');
-    const frame = client.makeAuthFrame(hello.challenge, { acceptsGuests: false }); // firmato con false
-    client.send({ ...frame, acceptsGuests: true }); // dichiarato true
+ const frame = client.makeAuthFrame(hello.challenge, { acceptsGuests: false });
+ client.send({ ...frame, acceptsGuests: true });
 
     const err = await client.waitFor('AUTH_ERR');
     assert.equal(err.code, 'BAD_SIGNATURE');
@@ -94,9 +90,6 @@ describe('filtro anti-guest', () => {
   });
 
   it('non risponde né a un guest bloccato né a un destinatario offline né a uno online che non risponde', async () => {
-    // Proprietà anti-oracolo: qualunque risposta (o differenza di tempo)
-    // permetterebbe di sondare il server per sapere chi è online e chi ha il
-    // filtro attivo. Vedi ARCHITETTURA.md §10.3.
     const guest = new TestClient();
     const blocker = new TestClient();
     const accepter = new TestClient();
@@ -108,14 +101,11 @@ describe('filtro anti-guest', () => {
 
     const ghost = new TestIdentity();
     guest.clearReceived();
-    // 1. guest bloccato  2. fingerprint mai esistito  3. utente online che accetta
     for (const to of [blocker.identity.fingerprint, ghost.fingerprint, accepter.identity.fingerprint]) {
       guest.send({ t: 'RELAY', to, payload: PAYLOAD });
     }
-    // Il terzo viene consegnato (è online e accetta i guest)…
     await accepter.waitFor('DELIVER');
     await new Promise((r) => setTimeout(r, 150));
-    // …ma il guest non riceve alcun esito per nessuno dei tre.
     assert.ok(guest.frames.every((f) => f.t !== 'RELAY_ERR'));
 
     await guest.close();

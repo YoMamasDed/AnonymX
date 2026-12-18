@@ -1,8 +1,3 @@
-/**
- * Abusi sul motore, emersi dalla revisione indipendente: coda delle buste in arrivo, casella delle richieste,
- * pulizia in blocco.
- */
-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { IncomingRequest } from '../src/domain/types';
@@ -45,7 +40,7 @@ describe('casella delle richieste', () => {
     expect(bob.m.listIncoming()).toHaveLength(0);
     expect(bob.m.listBlocked()).toHaveLength(0);
     expect(bob.events.filter((e) => e.type === 'requests').length).toBeGreaterThan(before);
-    expect(await bob.m.ignoreAllRequests()).toBe(0); // nulla da fare: nessun errore
+ expect(await bob.m.ignoreAllRequests()).toBe(0);
 
     const reopened = await (async () => {
       const r = await restartPeer(server, bob);
@@ -73,7 +68,6 @@ describe('casella delle richieste', () => {
     expect(bob.m.listIncoming().some((r) => r.id === alice.m.fingerprint || r.id === carol.m.fingerprint)).toBe(false);
     expect(bob.events.filter((e) => e.type === 'notice' && /casella delle richieste.*piena/.test(e.text))).toHaveLength(1);
 
-    // Ripulita la casella, una richiesta nuova arriva (Alice la rimanda da sola: non ha mai avuto risposta).
     await bob.m.ignoreAllRequests();
     const dave = await mk('Dave');
     await dave.m.requestContact(bob.m.userId, 'sono Dave');
@@ -88,18 +82,16 @@ describe('coda delle buste in arrivo', () => {
     const bob = await mk('Bob');
     await befriend(alice, bob);
 
-    // Come se Bob fosse sommerso di buste da elaborare.
     inner(bob).deliverBacklog = LIMITS.maxDeliverBacklog;
     await alice.m.sendText(bob.m.fingerprint, 'arrivo appena puoi');
     await quiet(500);
     expect(await texts(bob, alice.m.fingerprint)).toEqual([]);
-    expect(alice.m.pendingOutbox).toBeGreaterThan(0); // nessuna conferma: Alice terrà il messaggio e lo rimanderà
+ expect(alice.m.pendingOutbox).toBeGreaterThan(0);
     expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).not.toBe('delivered');
 
     inner(bob).deliverBacklog = 0;
     await advanceUntil(clock, 60_000, async () => (await texts(bob, alice.m.fingerprint)).includes('arrivo appena puoi'), 'recapito quando la coda si libera', 15_000);
     await waitUntil(() => alice.m.pendingOutbox === 0, 'conferma ricevuta');
-    // Il contatore torna a zero da solo, qualunque sia l'esito dell'elaborazione.
     await waitUntil(() => inner(bob).deliverBacklog === 0, 'coda vuota');
   });
 

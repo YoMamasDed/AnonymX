@@ -104,7 +104,6 @@ describe('SignalingClient contro il server reale', () => {
     await server.stop();
     await waitUntil(() => a.client.state === 'offline' || a.client.state === 'connecting', 'caduta');
 
-    // Il server riparte sulla stessa porta: il client deve tornare online da solo.
     server = await startRealServer({ ANONYMX_PORT: String(port) });
     await waitUntil(() => a.client.state === 'online', 'riconnessione', 8000);
     expect(a.states.filter((s) => s === 'online').length).toBe(2);
@@ -124,12 +123,11 @@ describe('SignalingClient contro il server reale', () => {
     await waitUntil(() => second.state === 'online', 'secondo online');
     await waitUntil(() => first.state === 'replaced', 'primo sostituito');
     await sleep(300);
-    expect(first.state).toBe('replaced'); // niente guerra di riconnessioni
+ expect(first.state).toBe('replaced');
     expect(second.state).toBe('online');
   });
 
   it('un server a cui non crede (audience diversa) rifiuta l\'autenticazione e il client non insiste', async () => {
-    // Il server si aspetta un'altra audience: il client firma quella del proprio URL.
     server = await startRealServer({ ANONYMX_AUDIENCE: 'ws://altro-host.example' });
     const a = makeClient(server.url);
     a.client.start();
@@ -171,7 +169,6 @@ describe('SignalingClient contro il server reale', () => {
     accepts = false;
     std.client.reauthenticate();
     await waitUntil(() => std.client.state === 'online', 'di nuovo online');
-    // Il nuovo AUTH è già stato accettato; il guest ora viene bloccato lato server, in silenzio.
     const errors: string[] = [];
     guest.client.on('relayError', (code) => errors.push(code));
     guest.client.send(std.identity.fingerprint, utf8('due'));
@@ -209,13 +206,13 @@ describe('credenziali TURN', () => {
     expect(fresh!.username).not.toBe(first.username);
     expect(fresh!.credential).not.toBe(first.credential);
     expect(client.turn).toEqual(fresh);
-    expect(states).toEqual(['connecting', 'authenticating', 'online']); // nessuna riconnessione
+ expect(states).toEqual(['connecting', 'authenticating', 'online']);
   });
 
   it('senza server TURN refreshTurn ritorna null, e da offline ritorna ciò che c\'è', async () => {
     server = await startRealServer();
     const { client } = makeClient(server.url);
-    expect(await client.refreshTurn()).toBeNull(); // mai avviato
+ expect(await client.refreshTurn()).toBeNull();
     client.start();
     await waitUntil(() => client.state === 'online', 'online');
     expect(client.turn).toBeNull();

@@ -1,11 +1,3 @@
-/**
- * Chiamate vocali: la barra della chiamata in corso e la schermata di «chiamata in arrivo».
- *
- * Il microfono non si tocca finché non si risponde (lo garantisce il motore); qui si mostra
- * chiaramente cosa succede e, per trasparenza, come viaggia l'audio: attraverso un server di
- * inoltro (l'altro non vede il tuo indirizzo IP) oppure in modo diretto (lo vede).
- */
-
 import { useEffect, useRef } from 'preact/hooks';
 
 import type { CallInfo } from '../../domain/call-service';
@@ -21,7 +13,6 @@ function contactOf(info: CallInfo | null): Contact | undefined {
   return info ? contacts.value.find((c) => c.id === info.contactId) : undefined;
 }
 
-/** Come passa l'audio, in parole: dipende da quanto ci si fida dell'altro. */
 export function routeNote(contact: Pick<Contact, 'levelIGive'>): string {
   return contact.levelIGive === 'trusted'
     ? 'Collegamento diretto: questa persona vedrà il tuo indirizzo IP.'
@@ -48,13 +39,11 @@ function stateText(info: CallInfo): string {
   }
 }
 
-/** Barra in cima all'app durante una chiamata (non quando sta solo squillando a noi). */
 export function CallBar() {
   const info = callInfo.value;
   const contact = contactOf(info);
   const audio = useRef<HTMLAudioElement>(null);
 
-  // L'audio dell'altro: il flusso arriva (o cambia) con gli eventi di chiamata.
   useEffect(() => {
     const el = audio.current;
     if (!el) return;
@@ -88,7 +77,6 @@ export function CallBar() {
   );
 }
 
-/** La schermata che compare quando qualcuno ci chiama. */
 export function IncomingCall() {
   const info = callInfo.value;
   const contact = contactOf(info);

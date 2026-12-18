@@ -1,6 +1,5 @@
 import type { JSX } from 'preact';
 
-/** Icone a tratto singolo, 24×24. Solo dati statici (nessun HTML iniettato). */
 const PATHS = {
   send: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4 20-7z'],
   back: ['M19 12H5', 'M12 19l-7-7 7-7'],

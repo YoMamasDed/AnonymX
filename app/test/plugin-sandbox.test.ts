@@ -59,7 +59,7 @@ describe('controllo strutturale del modulo (wasm-check)', () => {
     const ok = await wat(`(module (memory (export "memory") 1 256))`);
     expect(inspectWasm(ok).memory.max).toBe(256);
     const base = await wat(`(module (memory (export "memory") 1 1))`);
-    rejects(() => inspectWasm(patchMemoryFlags(base, 0x03)), 'invalid', /condivisa o a 64 bit/); // condivisa (thread)
+ rejects(() => inspectWasm(patchMemoryFlags(base, 0x03)), 'invalid', /condivisa o a 64 bit/);
     rejects(() => inspectWasm(patchMemoryFlags(base, 0x04)), 'invalid', /condivisa o a 64 bit/);
     rejects(() => inspectWasm(patchMemoryFlags(base, 0x08)), 'invalid');
   });
@@ -120,7 +120,6 @@ describe('recinto: compilazione', () => {
     rejects(() => compilePlugin(outTooBig), 'invalid', /aree di memoria non valide/);
     const zero = await pluginWasm(BODY.unchanged, { inputCap: 0 });
     rejects(() => compilePlugin(zero), 'invalid', /aree di memoria non valide/);
-    // L'uscita finirebbe oltre la fine della memoria (una pagina = 65536 byte): 16384 + 49153 > 65536.
     const beyond = await pluginWasm(BODY.unchanged, { outputCap: 32768, extra: '' });
     expect(compilePlugin(beyond).outputCap).toBe(32768);
     const nearEnd = await wat(
@@ -148,11 +147,10 @@ describe('recinto: esecuzione', () => {
     const p = compilePlugin(await exampleWat('oscura-numeri'));
     expect(runPlugin(p, 'outgoing', 'Chiamami al 3331234567 stasera')).toBe('Chiamami al •••••••••• stasera');
     expect(runPlugin(p, 'outgoing', '1234567')).toBe('•••••••');
-    expect(runPlugin(p, 'outgoing', 'ho 123456 euro e 12 amici')).toBeNull(); // sotto soglia: invariato
-    expect(runPlugin(p, 'outgoing', 'ciao à ✓ 😀 tutto bene')).toBeNull(); // multibyte intatti
+ expect(runPlugin(p, 'outgoing', 'ho 123456 euro e 12 amici')).toBeNull();
+ expect(runPlugin(p, 'outgoing', 'ciao à ✓ 😀 tutto bene')).toBeNull();
     expect(runPlugin(p, 'outgoing', 'è 12345678 e 1234567890 ok')).toBe('è •••••••• e •••••••••• ok');
-    expect(runPlugin(p, 'incoming', 'il mio 3331234567')).toBeNull(); // hook sbagliato
-    // Caso peggiore: 8192 cifre → 24576 byte, dentro il limite di uscita.
+ expect(runPlugin(p, 'incoming', 'il mio 3331234567')).toBeNull();
     const worst = runPlugin(p, 'outgoing', '7'.repeat(8192))!;
     expect(new TextEncoder().encode(worst).length).toBe(8192 * 3);
   });
@@ -161,7 +159,7 @@ describe('recinto: esecuzione', () => {
     const p = compilePlugin(await exampleWat('calma-maiuscole'));
     expect(runPlugin(p, 'incoming', 'SMETTETE DI GRIDARE ORA!!!')).toBe('smettete di gridare ora!!!');
     expect(runPlugin(p, 'incoming', 'Ciao a tutti, come state?')).toBeNull();
-    expect(runPlugin(p, 'incoming', 'OK')).toBeNull(); // troppo corto
+ expect(runPlugin(p, 'incoming', 'OK')).toBeNull();
     expect(runPlugin(p, 'outgoing', 'SMETTETE DI GRIDARE ORA')).toBeNull();
     const accent = runPlugin(p, 'incoming', 'PERCHÉ NON RISPONDI MAI 😀')!;
     expect(accent).toBe('perchÉ non rispondi mai 😀');
@@ -179,7 +177,6 @@ describe('recinto: esecuzione', () => {
     );
     const p = compilePlugin(counter);
     expect([1, 2, 3, 4].map(() => runPlugin(p, 'outgoing', 'x'))).toEqual(['1', '1', '1', '1']);
-    // E nemmeno la memoria: ciò che un'esecuzione scrive non si vede nella successiva.
     const memory = await pluginWasm(
       `(if (i32.eq (i32.load8_u (i32.const 20000)) (i32.const 0))
          (then (i32.store8 (i32.const 20000) (i32.const 1)) (i32.store8 (i32.const 16384) (i32.const 65)))
@@ -193,7 +190,6 @@ describe('recinto: esecuzione', () => {
   it('un modulo che va in errore dà «trap», senza dettagli tecnici', async () => {
     const p = compilePlugin(await pluginWasm(BODY.trap));
     rejects(() => runPlugin(p, 'outgoing', 'ciao segreto'), 'trap', /^Il plugin ha dato errore\.$/);
-    // Divisione per zero e accesso fuori misura sono trappole come le altre.
     const div = compilePlugin(await pluginWasm('(i32.div_u (local.get $len) (i32.const 0))'));
     rejects(() => runPlugin(div, 'outgoing', 'x'), 'trap');
     const oob = compilePlugin(await pluginWasm('(i32.load (i32.const 70000))'));
@@ -217,7 +213,7 @@ describe('recinto: esecuzione', () => {
     const p = compilePlugin(await pluginWasm(BODY.echo));
     const text = 'Riga uno\nRiga due — «accenti» è ù 😀 日本語';
     expect(runPlugin(p, 'outgoing', text)).toBe(text);
-    const longest = '😀'.repeat(2000); // 2000 caratteri = 8000 byte
+ const longest = '😀'.repeat(2000);
     expect(runPlugin(p, 'incoming', longest)).toBe(longest);
     expect(runPlugin(p, 'outgoing', '')).toBe('');
   });
@@ -235,7 +231,6 @@ describe('recinto: esecuzione', () => {
   });
 });
 
-/** Compila in modo sincrono un modulo già assemblato (le prove di sopra lo creano con `await` prima). */
 const cache = new Map<string, Uint8Array>();
 function wasmSync(body: string, o: { extra?: string } = {}): Uint8Array {
   const key = body + (o.extra ?? '');

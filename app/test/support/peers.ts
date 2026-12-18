@@ -1,9 +1,3 @@
-/**
- * Utenti di prova per i test d'integrazione: ogni `Peer` è un `Messenger` vero
- * collegato al server di signaling vero, con archivio in memoria (o quello che
- * si passa). Niente simulazioni della rete.
- */
-
 import type { Bytes } from '../../src/core/bytes';
 import { generateGuestToken, guestMaterial } from '../../src/core/guest';
 import { generateIdentity, type Identity } from '../../src/core/identity';
@@ -15,7 +9,6 @@ import type { AppMessage } from '../../src/domain/wire';
 import { SignalingClient } from '../../src/net/signaling';
 import { sleep, waitUntil, type RunningServer } from './server';
 
-/** Orologio manovrabile: serve a far "passare il tempo" senza attenderlo. */
 export class Clock {
   constructor(public t = Date.now()) {}
   now = (): number => this.t;
@@ -44,9 +37,7 @@ export interface PeerOptions {
   clock?: Clock;
   acceptsGuests?: boolean;
   acceptRequests?: boolean;
-  /** Non avviare la connessione. */
   offline?: boolean;
-  /** Nome mostrato (per gli ospiti, di norma quello derivato: cambiarlo serve a simulare un falso). */
   displayName?: string;
   tickMs?: number;
   ackDelayMs?: number;
@@ -114,7 +105,6 @@ export async function makePeer(server: RunningServer, name: string, options: Pee
   return peer;
 }
 
-/** Spegne un utente e lo riapre sugli STESSI dati (come chiudere e riaprire l'app). */
 export async function restartPeer(server: RunningServer, peer: Peer, options: PeerOptions = {}): Promise<Peer> {
   peer.m.stop();
   return makePeer(server, peer.name, {
@@ -129,21 +119,14 @@ export async function restartPeer(server: RunningServer, peer: Peer, options: Pe
 
 export const waitOnline = (p: Peer) => waitUntil(() => p.m.status === 'online', `${p.name} online`);
 
-/** Testi (non di sistema) di una chat, in entrambe le direzioni, nell'ordine d'arrivo locale. */
 export async function texts(p: Peer, withFp: string): Promise<string[]> {
   return (await p.m.getMessages(withFp, { limit: 500 })).filter((m) => m.kind === 'text').map((m) => m.text);
 }
 
-/** Solo i testi ricevuti dall'altro. */
 export async function textsIn(p: Peer, withFp: string): Promise<string[]> {
   return (await p.m.getMessages(withFp, { limit: 500 })).filter((m) => m.kind === 'text' && m.dir === 'in').map((m) => m.text);
 }
 
-/**
- * Come `waitUntil`, ma a ogni giro fa avanzare l'orologio di prova: così un
- * ritardo di ritrasmissione scade comunque, qualunque sia l'ordine in cui
- * arrivano gli eventi di rete.
- */
 export async function advanceUntil(
   clock: Clock,
   stepMs: number,
@@ -161,7 +144,6 @@ export async function allMessages(p: Peer, withFp: string): Promise<StoredMessag
   return p.m.getMessages(withFp, { limit: 500 });
 }
 
-/** Alice chiede, Bob accetta; attende che entrambi abbiano il contatto e la coda vuota. */
 export async function befriend(a: Peer, b: Peer, text = 'ciao'): Promise<void> {
   await a.m.requestContact(b.m.userId, text);
   await waitUntil(() => b.m.listIncoming().some((r) => r.id === a.m.fingerprint), `${b.name} riceve la richiesta di ${a.name}`);
@@ -169,7 +151,6 @@ export async function befriend(a: Peer, b: Peer, text = 'ciao'): Promise<void> {
   await settled(a, b);
 }
 
-/** Attende che i due abbiano il contatto attivo e che non resti nulla in coda. */
 export async function settled(a: Peer, b: Peer): Promise<void> {
   await waitUntil(
     () => a.m.getContact(b.m.fingerprint)?.state === 'active' && b.m.getContact(a.m.fingerprint)?.state === 'active',
@@ -178,7 +159,6 @@ export async function settled(a: Peer, b: Peer): Promise<void> {
   await waitUntil(() => a.m.pendingOutbox === 0 && b.m.pendingOutbox === 0, 'code di invio vuote');
 }
 
-/** Accesso ai metodi interni per FALSIFICARE un mittente scorretto (solo test). */
 export function internals(m: Messenger) {
   return m as unknown as {
     queueApp(contactId: string, app: AppMessage, options: { type: 'msg' | 'ctrl' }): Promise<{ mid: string }>;
@@ -186,13 +166,11 @@ export function internals(m: Messenger) {
   };
 }
 
-/** Invia un messaggio applicativo "dal basso", saltando i controlli che l'app fa in uscita. */
 export async function forgeSend(from: Peer, toFp: string, app: AppMessage): Promise<void> {
   await internals(from.m).queueApp(toFp, app, { type: 'msg' });
   internals(from.m).requestFlush(true, toFp);
 }
 
-/** Un client di rete "nudo" (chiunque abbia un'identità può parlare col server). */
 export async function rawClient(
   server: RunningServer,
   options: { identity?: Identity; kind?: Kind } = {},
@@ -216,10 +194,8 @@ export async function rawClient(
   };
 }
 
-/** Pausa breve per dare tempo a qualcosa di NON accadere. */
 export const quiet = (ms = 250) => sleep(ms);
 
-/** PNG minimo con la firma giusta (il motore controlla i byte iniziali, non decodifica). */
 export function fakePng(size = 64): Uint8Array {
   const b = new Uint8Array(size);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

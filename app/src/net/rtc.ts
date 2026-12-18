@@ -1,31 +1,13 @@
-/**
- * WebRTC reale: `RTCPeerConnection` dietro le interfacce di `domain/rtc.ts`.
- *
- * Punti che contano per la privacy e la robustezza:
- *  - `iceTransportPolicy` arriva dal motore ('relay' per chi non è Amico Fidato): con 'relay' il
- *    browser non pubblica né usa candidati diretti, quindi l'altro non vede il nostro IP.
- *  - Niente trickle ICE: si aspetta la fine della raccolta (con un tetto) e si spedisce un SDP
- *    completo. Il motore ricontrolla comunque l'SDP prima di inviarlo (`checkLocalSdp`).
- *  - Ogni sessione ha il suo certificato DTLS effimero (default del browser): nessun identificativo
- *    stabile tra una chiamata e l'altra. L'impronta viaggia dentro il canale E2EE di Signal.
- *  - Il microfono si chiede solo quando serve (chi chiama: subito; chi riceve: dopo «Rispondi»)
- *    e viene rilasciato in `close()`, qualunque sia il motivo della chiusura.
- *  - Il canale dati accetta solo messaggi binari e un solo canale con l'etichetta attesa.
- */
-
 import { UserError } from '../domain/errors.js';
 import type { AudioSession, DataLink, DataSession, IceConfig, RtcFactory, RtcRole } from '../domain/rtc.js';
 import { RtcUnavailable } from '../domain/rtc.js';
 
 export interface GatherOptions {
-  /** Dopo il primo candidato si attende ancora un po' gli altri (relay UDP/TCP/TLS, srflx…). */
   graceMs: number;
-  /** Tetto assoluto della raccolta. */
   capMs: number;
 }
 
 const DEFAULT_GATHER: GatherOptions = { graceMs: 1800, capMs: 8000 };
-/** 'disconnected' può rientrare da solo (cambio di rete): si aspetta prima di dare la sessione per persa. */
 const DISCONNECT_GRACE_MS = 6000;
 const CHANNEL_LABEL = 'anonymx';
 const HIGH_WATER = 1 << 20;
@@ -63,7 +45,6 @@ export class BrowserRtc implements RtcFactory {
   }
 }
 
-/** Chiede il microfono. Gli errori del browser diventano frasi che l'utente può capire e risolvere. */
 export async function openMicrophone(): Promise<MediaStream> {
   const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
   if (!devices?.getUserMedia) {
@@ -92,8 +73,6 @@ export async function openMicrophone(): Promise<MediaStream> {
   }
 }
 
-// ───────────────────────────── sessione di base ─────────────────────────────
-
 abstract class BrowserSession {
   protected readonly pc: RTCPeerConnection;
   private closed = false;
@@ -117,15 +96,10 @@ abstract class BrowserSession {
     this.pc.addEventListener('connectionstatechange', () => this.onState());
   }
 
-  /** Predispone ciò che l'offerta deve contenere (canale dati o traccia audio). */
   protected abstract prepareOffer(): void;
-  /** Predispone la risposta (dopo aver ricevuto l'offerta). */
   protected abstract prepareAnswer(): void;
-  /** Libera ciò che la sessione possiede oltre alla connessione (microfono, canale). */
   protected abstract release(): void;
-  /** La sessione è finita (chiusa o caduta): sveglia chi aspettava altro. */
   protected abstract failPending(error: Error): void;
-  /** La connessione è stabilita. */
   protected onConnected(): void {}
 
   async createOffer(): Promise<string> {
@@ -181,12 +155,9 @@ abstract class BrowserSession {
     try {
       this.pc.close();
     } catch {
-      // già chiusa
     }
     this.notifyClosed('chiusa');
   }
-
-  // ───────────── interni ─────────────
 
   private fail(error: Error): void {
     for (const w of [...this.connectWaiters]) w.fail(error);
@@ -231,7 +202,6 @@ abstract class BrowserSession {
     }
   }
 
-  /** La rete ha fatto cadere la sessione: si libera tutto e si avvisa chi la usava. */
   private drop(reason: string): void {
     if (this.closed) return;
     this.closed = true;
@@ -241,12 +211,10 @@ abstract class BrowserSession {
     try {
       this.pc.close();
     } catch {
-      // niente
     }
     this.notifyClosed(reason);
   }
 
-  /** Attende la raccolta dei candidati (con un tetto) e restituisce l'SDP locale completo. */
   private async gathered(): Promise<string> {
     const pc = this.pc;
     if (pc.iceGatheringState !== 'complete') {
@@ -278,8 +246,6 @@ abstract class BrowserSession {
   }
 }
 
-// ───────────────────────────── canale dati ─────────────────────────────
-
 class BrowserDataSession extends BrowserSession implements DataSession {
   private channel: RTCDataChannel | null = null;
   private linkValue: BrowserLink | null = null;
@@ -290,7 +256,6 @@ class BrowserDataSession extends BrowserSession implements DataSession {
     super(config, role, gather);
     if (role === 'answerer') {
       this.pc.addEventListener('datachannel', (ev) => {
-        // Un solo canale, con l'etichetta attesa: ogni altro viene chiuso senza essere letto.
         if (this.channel || ev.channel.label !== CHANNEL_LABEL) {
           ev.channel.close();
           return;
@@ -305,7 +270,6 @@ class BrowserDataSession extends BrowserSession implements DataSession {
   }
 
   protected prepareAnswer(): void {
-    // Il canale arriva con l'evento `datachannel` registrato nel costruttore.
   }
 
   private adopt(dc: RTCDataChannel): void {
@@ -348,7 +312,6 @@ class BrowserDataSession extends BrowserSession implements DataSession {
     try {
       this.channel?.close();
     } catch {
-      // niente
     }
   }
 
@@ -368,7 +331,6 @@ class BrowserLink implements DataLink {
 
   constructor(private readonly dc: RTCDataChannel) {
     dc.addEventListener('message', (ev: MessageEvent) => {
-      // Solo dati binari: un testo qui non ha motivo di esistere.
       if (!(ev.data instanceof ArrayBuffer)) return;
       const data = new Uint8Array(ev.data);
       if (this.handler) {
@@ -378,7 +340,6 @@ class BrowserLink implements DataLink {
       this.backlog.push(data);
       this.backlogBytes += data.length;
       if (this.backlog.length > MAX_BACKLOG_FRAMES || this.backlogBytes > MAX_BACKLOG_BYTES) {
-        // Nessuno sta leggendo e l'altro continua a spedire: si chiude.
         this.backlog = [];
         dc.close();
       }
@@ -406,7 +367,6 @@ class BrowserLink implements DataLink {
     this.closeHandler();
   }
 
-  /** Aspetta un evento di svuotamento (o, per sicurezza, un breve intervallo). */
   private nextTick(): Promise<void> {
     return new Promise<void>((resolve) => {
       const t = setTimeout(done, 200);
@@ -438,19 +398,15 @@ class BrowserLink implements DataLink {
   }
 
   async close(): Promise<void> {
-    // Prima si lascia partire ciò che è in coda (l'ultimo fotogramma, es. la conferma finale).
     const deadline = Date.now() + 5000;
     while (this.dc.readyState === 'open' && this.dc.bufferedAmount > 0 && Date.now() < deadline) await this.nextTick();
     if (this.dc.readyState === 'open') await new Promise((r) => setTimeout(r, 120));
     try {
       this.dc.close();
     } catch {
-      // già chiuso
     }
   }
 }
-
-// ───────────────────────────── audio ─────────────────────────────
 
 class BrowserAudioSession extends BrowserSession implements AudioSession {
   private mutedValue = false;
@@ -507,7 +463,6 @@ class BrowserAudioSession extends BrowserSession implements AudioSession {
   }
 
   protected override onConnected(): void {
-    // Una voce non ha bisogno di più di ~32 kbit/s: meno banda sul relay e sulle reti mobili.
     const sender = this.sender;
     if (!sender) return;
     void (async () => {
@@ -517,17 +472,14 @@ class BrowserAudioSession extends BrowserSession implements AudioSession {
         params.encodings[0]!.maxBitrate = AUDIO_MAX_BITRATE;
         await sender.setParameters(params);
       } catch {
-        // non essenziale
       }
     })();
   }
 
   protected release(): void {
-    // Il microfono si rilascia sempre: la spia del dispositivo deve spegnersi.
     for (const t of this.local.getTracks()) t.stop();
   }
 
   protected failPending(): void {
-    // nessuna attesa propria oltre a `connected`
   }
 }

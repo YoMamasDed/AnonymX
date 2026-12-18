@@ -1,25 +1,3 @@
-/**
- * Allegati ricevuti e serviti su canale dati P2P.
- *
- * Il mittente annuncia un allegato con un messaggio `media` (nella chat, cifrato E2EE come
- * ogni altro). Il contenuto viaggia a parte, direttamente tra i due dispositivi:
- *
- *   destinatario                                       mittente
- *   ────────────                                       ────────
- *   fetch():  crea la sessione, raccoglie i candidati
- *             rtc{xfer, offer, sdp, ref=tid}  ───────▶ serve(): controlla che l'allegato esista,
- *                                                       che sia suo e che il livello lo consenta
- *             ◀────────────  rtc{xfer, answer, sdp}
- *             canale dati aperto
- *             GET tid  ──────────────────────────────▶ invia i blocchi
- *             ◀──────────────────  DATA… END
- *             verifica dimensione + SHA-256
- *             DONE  ─────────────────────────────────▶
- *
- * Chi RICEVE decide: il livello di relazione si controlla in ricezione, la politica ICE
- * (relay-only per chi non è un Amico Fidato) la sceglie ciascun lato per l'altro.
- */
-
 import type { Storage } from '../core/storage.js';
 import { AbortedError, TimeoutError, deferred, withTimeout, type Deferred } from './async.js';
 import { BlobReader, BlobWriter, deleteBlob, metaTable, type BlobMeta } from './blobs.js';
@@ -37,7 +15,6 @@ import { newId16, type RtcMessage, type RtcReason } from './wire.js';
 export interface MediaHost extends RtcHost {
   readonly storage: Storage;
   autoDownload(): boolean;
-  /** Esegue `fn` nella coda delle operazioni del motore (scritture serializzate). */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
 }
 
@@ -59,7 +36,6 @@ const AUTO_CONCURRENCY = 2;
 const OFFERS_PER_MINUTE = 12;
 const PROGRESS_EVERY_MS = 150;
 
-/** Il mittente ha chiuso la sessione con un motivo (rtc `end`). */
 class RemoteEnd extends Error {
   constructor(readonly reason: RtcReason | 'unreachable') {
     super(`terminata dall'altro lato: ${reason}`);
@@ -73,9 +49,7 @@ interface Entry {
   blobId: string;
   session: DataSession;
   abort: AbortController;
-  /** Solo per `pull`: la risposta SDP del mittente. */
   answer: Deferred<string>;
-  /** Se il contatto ha chiuso la sessione di sua iniziativa: il motivo (distingue "annullato da noi"). */
   remoteEnd: RemoteEnd | null;
 }
 
@@ -83,7 +57,6 @@ export class MediaService {
   private readonly infos = new Map<string, TransferInfo>();
   private readonly errors = new Map<string, string>();
   private readonly sessions = new Map<string, Entry>();
-  /** Scaricamenti in corso, per allegato: permettono di annullare anche prima che la sessione esista. */
   private readonly pending = new Map<string, { contactId: string; abort: AbortController }>();
   private readonly offerTimes = new Map<string, number[]>();
   private readonly lastEmit = new Map<string, number>();
@@ -95,14 +68,11 @@ export class MediaService {
 
   constructor(private readonly host: MediaHost) {}
 
-  // ───────────── stato per l'interfaccia ─────────────
-
   info(blobId: string): TransferInfo | undefined {
     const i = this.infos.get(blobId);
     return i ? { ...i } : undefined;
   }
 
-  /** Perché è fallito l'ultimo tentativo su questo allegato (solo in memoria). */
   lastError(blobId: string): string | undefined {
     return this.errors.get(blobId);
   }
@@ -117,9 +87,6 @@ export class MediaService {
     this.host.emit({ type: 'transfer', contactId: info.contactId, blobId: info.blobId });
   }
 
-  // ───────────── scaricamento (destinatario) ─────────────
-
-  /** Programma il download automatico di un allegato appena arrivato, se la politica lo consente. */
   maybeAutoFetch(contactId: string, seq: number): void {
     const h = this.host;
     if (this.closed || !h.rtc || !h.autoDownload()) return;
@@ -127,7 +94,7 @@ export class MediaService {
       const m = await h.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
       const media = m?.media;
       if (!m || m.dir !== 'in' || !media || media.state !== 'offered') return;
-      if (media.once) return; // le foto «una sola volta» partono solo su richiesta esplicita
+ if (media.once) return;
       if (media.type !== 'image' && media.type !== 'voice') return;
       if (media.size > MEDIA_LIMITS.autoBytes) return;
       if (this.autoQueue.filter((j) => j.contactId === contactId).length >= MEDIA_LIMITS.autoQueue) return;
@@ -149,10 +116,6 @@ export class MediaService {
     }
   }
 
-  /**
-   * Scarica un allegato annunciato. Con `auto` gli errori non arrivano al chiamante (restano
-   * come stato "fallito" sul messaggio); da un tocco dell'utente invece sì, per mostrarli.
-   */
   async fetch(contactId: string, seq: number, options: { auto?: boolean } = {}): Promise<void> {
     const h = this.host;
     const c = h.contact(contactId);
@@ -168,7 +131,6 @@ export class MediaService {
     if (!h.rtc) throw new UserError('Questo dispositivo non supporta le connessioni dirette.');
     if (this.pulls >= MAX_PULLS) throw new UserError('Ci sono già troppi scaricamenti in corso: riprova tra poco.');
 
-    // Da qui al registro è tutto sincrono: due tocchi ravvicinati non avviano due trasferimenti.
     const info: TransferInfo = { blobId: media.blobId, contactId, dir: 'in', phase: 'connecting', loaded: 0, total: media.size };
     this.infos.set(media.blobId, info);
     this.errors.delete(media.blobId);
@@ -237,7 +199,6 @@ export class MediaService {
         write: async (data) => {
           if (first) {
             first = false;
-            // Il tipo dichiarato deve corrispondere ai primi byte: altrimenti non entra nulla.
             if (!contentMatches(media.type, media.mime, data)) throw new TransferError('il contenuto non corrisponde al tipo annunciato', 'integrity');
           }
           await w.write(data);
@@ -260,8 +221,6 @@ export class MediaService {
     } catch (e) {
       await writer?.abort();
       if (e instanceof AbortedError || (e instanceof TransferError && e.code === 'aborted')) {
-        // Se a chiudere è stato il contatto (es. "non ho più questo allegato") si dice il suo motivo;
-        // altrimenti siamo stati noi (chat cancellata, app chiusa, livello abbassato).
         if (entry.remoteEnd) throw entry.remoteEnd;
         throw new UserError('Scaricamento annullato.');
       }
@@ -275,12 +234,10 @@ export class MediaService {
     }
   }
 
-  /** Conferma l'allegato sul disco: metadati completi + stato del messaggio, in un unico batch. */
   private async commit(contactId: string, seq: number, media: MediaRef, meta: BlobMeta): Promise<void> {
     const h = this.host;
     await h.exclusive(async () => {
       const m = await h.storage.get<StoredMessage>(msgTable(contactId), pad10(seq));
-      // Nel frattempo il messaggio (o la chat, o il contatto) può essere stato cancellato.
       if (!m?.media || m.media.blobId !== media.blobId || !h.contact(contactId)) {
         await deleteBlob(h.storage, contactId, media.blobId);
         return;
@@ -301,7 +258,6 @@ export class MediaService {
         await h.storage.put(msgTable(contactId), pad10(seq), { ...m, media: { ...m.media, state: 'failed' } });
       });
     } catch {
-      // Se non riusciamo a segnarlo, resta "offerto": si potrà riprovare lo stesso.
     }
   }
 
@@ -340,9 +296,6 @@ export class MediaService {
     return 'Collegamento diretto non riuscito. Controlla la connessione e riprova.';
   }
 
-  // ───────────── servizio (mittente) ─────────────
-
-  /** Messaggi `rtc` di scopo `xfer` in arrivo da un contatto autenticato. */
   onRtc(contactId: string, msg: RtcMessage): void {
     if (this.closed) return;
     if (msg.op === 'offer') {
@@ -350,7 +303,6 @@ export class MediaService {
       return;
     }
     const entry = this.sessions.get(msg.sid);
-    // Una sessione si può pilotare SOLO dal contatto con cui è stata aperta.
     if (!entry || entry.contactId !== contactId) return;
     if (msg.op === 'answer' && entry.kind === 'pull' && msg.sdp) {
       entry.answer.resolve(msg.sdp);
@@ -379,13 +331,12 @@ export class MediaService {
     if (!c || c.state !== 'active' || !msg.sdp || !msg.ref) return;
     if (this.sessions.has(msg.sid)) return;
     const end = (why: RtcReason) => h.sendRtc(contactId, { k: 'rtc', sid: msg.sid, p: 'xfer', op: 'end', why }, 15_000).catch(() => undefined);
-    if (!this.offerAllowed(contactId)) return; // troppe richieste: silenzio
-    if (checkRemoteSdp(msg.sdp, 'xfer') !== null) return; // non è ciò che dovrebbe essere: scartata
+ if (!this.offerAllowed(contactId)) return;
+ if (checkRemoteSdp(msg.sdp, 'xfer') !== null) return;
     if (!h.rtc) return void (await end('failed'));
     if (this.serves >= MAX_SERVES) return void (await end('busy'));
 
     const reader = await BlobReader.open(h.storage, contactId, msg.ref);
-    // Si serve SOLO ciò che abbiamo inviato noi, a QUESTO contatto (la tabella dei metadati è per contatto).
     if (!reader || reader.meta.dir !== 'out') return void (await end('notfound'));
     const type = reader.meta.type;
     if (!allowed(capabilityOf(type), c.levelTheyGive, c.kind, h.selfKind)) return void (await end('denied'));
@@ -427,7 +378,6 @@ export class MediaService {
       await link.close().catch(() => undefined);
       ok = true;
     } catch {
-      // Un trasferimento che non va a buon fine non è un errore per chi serve: il destinatario riproverà.
     } finally {
       this.sessions.delete(msg.sid);
       this.serves--;
@@ -439,9 +389,6 @@ export class MediaService {
     }
   }
 
-  // ───────────── annullamenti ─────────────
-
-  /** La chat o il contatto non esistono più: ferma ogni trasferimento che li riguarda. */
   abortContact(contactId: string): void {
     for (const p of this.pending.values()) if (p.contactId === contactId) p.abort.abort();
     for (const e of this.sessions.values()) {
@@ -453,7 +400,6 @@ export class MediaService {
     for (let i = this.autoQueue.length - 1; i >= 0; i--) if (this.autoQueue[i]!.contactId === contactId) this.autoQueue.splice(i, 1);
   }
 
-  /** Ferma i trasferimenti di un singolo allegato (messaggio cancellato, o «Annulla» dell'utente). */
   abortBlob(blobId: string): void {
     this.pending.get(blobId)?.abort.abort();
     for (const e of this.sessions.values()) {

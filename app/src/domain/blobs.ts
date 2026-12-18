@@ -1,23 +1,3 @@
-/**
- * Archivio degli allegati: file cifrati a blocchi.
- *
- * Perché non nel Vault come righe normali? Il Vault, a ogni rotazione delle chiavi (dopo una
- * cancellazione di chat, un cambio password…), rilegge e ricifra TUTTE le sue righe: con
- * centinaia di megabyte di allegati costerebbe memoria e tempo proporzionali. Qui invece:
- *
- *   - ogni allegato ha una chiave AES-256-GCM casuale PROPRIA, scritta nella riga di
- *     metadati `bm:<contatto>/<blobId>` — che sta nel Vault e quindi segue la sua rotazione;
- *   - i blocchi (256 KB) sono cifrati con quella chiave e finiscono nello store `chunks`,
- *     che il Vault non riscrive mai.
- *
- *   blocco n  = iv(12) ‖ AES-GCM(chiaveAllegato, iv, aad = "ANONYMX-BLOB-v1|id|n|blocchi|dimensione")
- *
- * L'AAD lega ogni blocco al suo posto: non si possono riordinare, troncare o spostare in un
- * altro allegato senza che la decifratura fallisca. Dopo `rekey()` i vecchi residui su disco
- * non sono più decifrabili: la chiave dell'allegato esisteva solo nella riga di metadati
- * (ricifrata con la DEK nuova) e quella riga, cancellata, non c'è più.
- */
-
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { b64, b64u, bs, concat, fromB64, randomBytes, utf8, type Bytes } from '../core/bytes.js';
@@ -31,16 +11,12 @@ const chunkKey = (blobId: string, n: number): string => `${blobId}.${n}`;
 
 export interface BlobMeta {
   id: string;
-  /** 'out' = lo abbiamo inviato noi (si può servire); 'in' = l'abbiamo ricevuto. */
   dir: 'in' | 'out';
   type: MediaType;
   size: number;
   chunks: number;
-  /** SHA-256 del contenuto, base64url. */
   sha: string;
-  /** Chiave AES-256 dell'allegato, base64. */
   key: string;
-  /** Falso finché non è stato scritto per intero e verificato. */
   complete: boolean;
   createdAt: number;
 }
@@ -87,23 +63,15 @@ async function openChunk(key: CryptoKey, meta: Pick<BlobMeta, 'id' | 'chunks' | 
   }
 }
 
-// ───────────────────────────── Scrittura ─────────────────────────────
-
 export interface WriterInit {
   id: string;
   dir: 'in' | 'out';
   type: MediaType;
-  /** Dimensione totale attesa: nota in anticipo (per un file in arrivo è quella annunciata). */
   size: number;
-  /** Se noto (file in arrivo), l'hash che il contenuto DEVE avere. Per un file nostro lo calcola il writer. */
   sha?: string;
   now: number;
 }
 
-/**
- * Scrive un allegato un pezzo alla volta. La riga di metadati nasce subito, "incompleta":
- * se l'app si chiude a metà, al prossimo avvio `purgeIncomplete` toglie i blocchi orfani.
- */
 export class BlobWriter {
   private n = 0;
   private parts: Uint8Array[] = [];
@@ -167,11 +135,6 @@ export class BlobWriter {
     this.n++;
   }
 
-  /**
-   * Chiude la scrittura e verifica dimensione e hash. NON segna l'allegato come completo sul
-   * disco: restituisce i metadati definitivi, che il chiamante scrive nello stesso batch che
-   * aggiorna il messaggio (o c'è tutto, o non c'è niente).
-   */
   async finish(): Promise<BlobMeta> {
     if (this.finished || this.aborted) throw new BlobError('scrittura già chiusa');
     this.finished = true;
@@ -188,7 +151,6 @@ export class BlobWriter {
     }
   }
 
-  /** Scarta tutto ciò che è stato scritto. Sicuro da chiamare più volte. */
   async abort(): Promise<void> {
     if (this.aborted) return;
     this.aborted = true;
@@ -203,18 +165,15 @@ export class BlobWriter {
       await this.storage.deleteChunks(ids);
       await this.storage.delete(metaTable(this.contactId), this.meta.id);
     } catch {
-      // Pulizia al meglio: i residui li toglie `purgeIncomplete` al prossimo avvio.
     }
   }
 }
 
-/** Minimo che serve di un `Blob` per leggerlo a pezzi (esiste anche in Node). */
 export interface ByteSource {
   readonly size: number;
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 }
 
-/** Salva nell'archivio un file nostro (da inviare). Ritorna i metadati da scrivere come "completi". */
 export async function storeBlob(
   storage: Storage,
   contactId: string,
@@ -234,8 +193,6 @@ export async function storeBlob(
   }
 }
 
-// ───────────────────────────── Lettura ─────────────────────────────
-
 export class BlobReader {
   private constructor(
     private readonly storage: Storage,
@@ -243,7 +200,6 @@ export class BlobReader {
     private readonly key: CryptoKey,
   ) {}
 
-  /** `undefined` se l'allegato non c'è o non è completo. */
   static async open(storage: Storage, contactId: string, blobId: string): Promise<BlobReader | undefined> {
     const meta = await storage.get<BlobMeta>(metaTable(contactId), blobId);
     if (!meta || !meta.complete || meta.id !== blobId) return undefined;
@@ -258,15 +214,12 @@ export class BlobReader {
     return openChunk(this.key, this.meta, n, sealed);
   }
 
-  /** L'intero contenuto come `Blob` (per mostrarlo o salvarlo). */
   async toBlob(mime: string): Promise<Blob> {
     const parts: Bytes[] = [];
     for (let n = 0; n < this.meta.chunks; n++) parts.push(await this.chunk(n));
     return new Blob(parts, { type: mime });
   }
 }
-
-// ───────────────────────────── Cancellazione ─────────────────────────────
 
 function chunkIds(meta: Pick<BlobMeta, 'id' | 'chunks'>): string[] {
   const out: string[] = [];
@@ -280,7 +233,6 @@ export async function deleteBlob(storage: Storage, contactId: string, blobId: st
   await storage.delete(metaTable(contactId), blobId);
 }
 
-/** Toglie TUTTI gli allegati di un contatto (cancellazione della chat o del contatto). */
 export async function purgeContactBlobs(storage: Storage, contactId: string): Promise<void> {
   const metas = await storage.list<BlobMeta>(metaTable(contactId));
   const ids: string[] = [];
@@ -289,7 +241,6 @@ export async function purgeContactBlobs(storage: Storage, contactId: string): Pr
   await storage.clearTable(metaTable(contactId));
 }
 
-/** All'avvio: toglie gli allegati rimasti a metà (l'app si è chiusa durante un trasferimento). */
 export async function purgeIncomplete(storage: Storage, contactIds: Iterable<string>): Promise<number> {
   let removed = 0;
   for (const contactId of contactIds) {

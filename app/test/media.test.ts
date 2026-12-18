@@ -75,18 +75,18 @@ describe('messaggio rtc: forma sul filo', () => {
   it('rifiuta le combinazioni incoerenti', () => {
     const s = id();
     const bad: unknown[] = [
-      { k: 'rtc', sid: s, p: 'xfer', op: 'offer', sdp }, // manca ref
-      { k: 'rtc', sid: s, p: 'call', op: 'offer', sdp, ref: id() }, // ref solo per xfer
+ { k: 'rtc', sid: s, p: 'xfer', op: 'offer', sdp },
+ { k: 'rtc', sid: s, p: 'call', op: 'offer', sdp, ref: id() },
       { k: 'rtc', sid: s, p: 'xfer', op: 'answer', sdp, ref: id() },
-      { k: 'rtc', sid: s, p: 'call', op: 'offer' }, // manca sdp
-      { k: 'rtc', sid: s, p: 'call', op: 'ring', sdp }, // sdp dove non serve
-      { k: 'rtc', sid: s, p: 'xfer', op: 'ring' }, // ring solo per le chiamate
+ { k: 'rtc', sid: s, p: 'call', op: 'offer' },
+ { k: 'rtc', sid: s, p: 'call', op: 'ring', sdp },
+ { k: 'rtc', sid: s, p: 'xfer', op: 'ring' },
       { k: 'rtc', sid: s, p: 'call', op: 'end', why: 'boh' },
-      { k: 'rtc', sid: s, p: 'call', op: 'ring', why: 'hangup' }, // why solo con end
+ { k: 'rtc', sid: s, p: 'call', op: 'ring', why: 'hangup' },
       { k: 'rtc', sid: 'x', p: 'call', op: 'end' },
       { k: 'rtc', sid: s, p: 'altro', op: 'end' },
       { k: 'rtc', sid: s, p: 'call', op: 'cambia', sdp },
-      { k: 'rtc', sid: s, p: 'call', op: 'offer', sdp: 'v=0' }, // troppo corto
+ { k: 'rtc', sid: s, p: 'call', op: 'offer', sdp: 'v=0' },
       { k: 'rtc', sid: s, p: 'call', op: 'offer', sdp: 'v'.repeat(MAX_SDP_CHARS + 1) },
     ];
     for (const b of bad) expect(parseAppMessage(utf8(JSON.stringify(b)))).toBeNull();
@@ -144,7 +144,6 @@ describe('regole sugli allegati', () => {
     expect(capabilityOf('file')).toBe('files');
     expect(limitFor('image')).toBe(MEDIA_LIMITS.imageBytes);
     expect(limitFor('file')).toBe(MEDIA_LIMITS.fileBytes);
-    // Livelli: un Amico non riceve file, un Amico Fidato sì, un ospite mai nulla.
     expect(allowed(capabilityOf('file'), 'friend', 'standard', 'standard')).toBe(false);
     expect(allowed(capabilityOf('file'), 'trusted', 'standard', 'standard')).toBe(true);
     expect(allowed(capabilityOf('image'), 'friend', 'standard', 'standard')).toBe(true);
@@ -167,7 +166,7 @@ describe('regole sugli allegati', () => {
     expect(sniffMime(utf8('<svg xmlns='))).toBeNull();
 
     expect(contentMatches('image', 'image/jpeg', jpeg)).toBe(true);
-    expect(contentMatches('image', 'image/png', jpeg)).toBe(false); // dichiara PNG, è JPEG
+ expect(contentMatches('image', 'image/png', jpeg)).toBe(false);
     expect(contentMatches('image', 'image/png', utf8('<svg onload=alert(1)>'))).toBe(false);
     expect(contentMatches('voice', 'audio/webm', webm)).toBe(true);
     expect(contentMatches('voice', 'audio/webm', mp4)).toBe(false);
@@ -179,7 +178,7 @@ describe('regole sugli allegati', () => {
   it('ripulisce i nomi di file', () => {
     expect(cleanFileName('../../etc/passwd', 'File')).toBe('etc passwd');
     expect(cleanFileName('C:\\Windows\\sistema.dll', 'File')).toBe('C Windows sistema.dll');
-    expect(cleanFileName('relazione\u202Egpj.exe', 'File')).toBe('relazionegpj.exe'); // il controllo bidi sparisce
+ expect(cleanFileName('relazione\u202Egpj.exe', 'File')).toBe('relazionegpj.exe');
     expect(cleanFileName('   ', 'File')).toBe('File');
     expect(cleanFileName('...nascosto', 'File')).toBe('nascosto');
     expect(cleanFileName('a\u0000b\nc.txt', 'File')).toBe('ab c.txt');
@@ -196,7 +195,7 @@ describe('regole sugli allegati', () => {
   it('checkOffer applica tipo, dimensione e nomi', () => {
     const ok = checkOffer({ ...goodOffer() });
     expect(ok.ok).toBe(true);
-    if (ok.ok) expect(ok.name).toBe('Foto'); // il nome di una foto è sempre generico
+ if (ok.ok) expect(ok.name).toBe('Foto');
     expect(checkOffer({ ...goodOffer(), mime: 'image/svg+xml' }).ok).toBe(false);
     expect(checkOffer({ ...goodOffer(), size: MEDIA_LIMITS.imageBytes + 1 }).ok).toBe(false);
     const file = checkOffer({ ...goodOffer(), t: 'file', mime: 'application/pdf', name: 'doc\u202E.pdf', w: undefined, h: undefined } as never);
@@ -217,7 +216,6 @@ describe('archivio a blocchi', () => {
     expect(meta.chunks).toBe(3);
     expect(meta.sha).toBe(sha(data));
     expect(meta.complete).toBe(true);
-    // Il chiamante conferma scrivendo i metadati completi.
     await storage.put(metaTable(contact), meta.id, meta);
 
     const reader = (await BlobReader.open(storage, contact, meta.id))!;
@@ -230,12 +228,10 @@ describe('archivio a blocchi', () => {
     const storage = new MemoryStorage();
     const data = randomData(1000);
     const meta = await storeBlob(storage, contact, { id: id(), type: 'image', now: 1 }, new Blob([data]));
-    // Senza la conferma ("complete") il lettore lo ignora.
     expect(await BlobReader.open(storage, contact, meta.id)).toBeUndefined();
     await storage.put(metaTable(contact), meta.id, meta);
     const sealed = (await storage.getChunk(`${meta.id}.0`))!;
     expect(sealed.length).toBe(data.length + 12 + 16);
-    // Nessun frammento del contenuto in chiaro dentro il blocco.
     expect(Buffer.from(sealed).includes(Buffer.from(data.subarray(100, 140)))).toBe(false);
   });
 
@@ -248,7 +244,6 @@ describe('archivio a blocchi', () => {
     const ra = (await BlobReader.open(storage, contact, a.id))!;
     await expect(ra.chunk(0)).resolves.toBeDefined();
 
-    // 1) un bit capovolto
     const c0 = (await storage.getChunk(`${a.id}.0`))!;
     const tampered = new Uint8Array(c0);
     tampered[40] = tampered[40]! ^ 1;
@@ -256,7 +251,6 @@ describe('archivio a blocchi', () => {
     await expect(ra.chunk(0)).rejects.toThrow(BlobError);
     await storage.putChunk(`${a.id}.0`, c0);
 
-    // 2) blocchi scambiati di posto
     const c1 = (await storage.getChunk(`${a.id}.1`))!;
     await storage.putChunk(`${a.id}.0`, c1);
     await storage.putChunk(`${a.id}.1`, c0);
@@ -264,11 +258,9 @@ describe('archivio a blocchi', () => {
     await storage.putChunk(`${a.id}.0`, c0);
     await storage.putChunk(`${a.id}.1`, c1);
 
-    // 3) un blocco dell'altro allegato (stessa chiave? no: chiave diversa)
     await storage.putChunk(`${a.id}.0`, (await storage.getChunk(`${b.id}.0`))!);
     await expect(ra.chunk(0)).rejects.toThrow(BlobError);
 
-    // 4) mancante, e fuori intervallo
     await storage.deleteChunks([`${a.id}.1`]);
     await expect(ra.chunk(1)).rejects.toThrow(/mancante/);
     await expect(ra.chunk(9)).rejects.toThrow(/fuori intervallo/);
@@ -278,25 +270,21 @@ describe('archivio a blocchi', () => {
     const storage = new MemoryStorage();
     const data = randomData(CHUNK_BYTES + 500);
 
-    // hash sbagliato
     let w = await BlobWriter.create(storage, contact, { id: 'bad-hash', dir: 'in', type: 'file', size: data.length, sha: sha(utf8('altro')), now: 1 });
     await w.write(data);
     await expect(w.finish()).rejects.toThrow(/hash/);
     expect(storage.chunkCount).toBe(0);
     expect(await storage.get(metaTable(contact), 'bad-hash')).toBeUndefined();
 
-    // più dati di quelli annunciati
     w = await BlobWriter.create(storage, contact, { id: 'too-much', dir: 'in', type: 'file', size: 100, now: 1 });
     await expect(w.write(new Uint8Array(101))).rejects.toThrow(/più dati/);
     await w.abort();
 
-    // meno dati
     w = await BlobWriter.create(storage, contact, { id: 'short', dir: 'in', type: 'file', size: 1000, now: 1 });
     await w.write(new Uint8Array(999));
     await expect(w.finish()).rejects.toThrow(/dimensione/);
     expect(storage.chunkCount).toBe(0);
 
-    // tutto giusto, scritto a pezzettini da 16 KB come arriverebbe dal canale
     const good = await BlobWriter.create(storage, contact, { id: 'good', dir: 'in', type: 'file', size: data.length, sha: sha(data), now: 1 });
     for (let o = 0; o < data.length; o += FRAME_PAYLOAD) await good.write(data.subarray(o, o + FRAME_PAYLOAD));
     const meta = await good.finish();
@@ -314,7 +302,7 @@ describe('archivio a blocchi', () => {
     const a1 = await mk('a', true);
     await mk('a', true);
     await mk('b', true);
-    await mk('b', false); // rimasto a metà
+ await mk('b', false);
     expect(storage.chunkCount).toBe(8);
 
     await deleteBlob(storage, 'a', a1.id);
@@ -354,10 +342,9 @@ describe('trasferimento su canale dati', () => {
     await Promise.all([serve, pull]);
     expect(progress.at(-1)).toBe(data.length);
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
-    // Ogni fotogramma ≤ 16 KiB.
     expect(t.sendLink.sentBytes).toBeLessThan(data.length + 4 * (data.length / FRAME_PAYLOAD + 10));
     const meta = (await t.receiverStore.get<{ complete: boolean }>(metaTable('s'), 'local-1'))!;
-    expect(meta.complete).toBe(false); // lo conferma il motore, non il trasferimento
+ expect(meta.complete).toBe(false);
     expect(t.writer.bytesWritten).toBe(data.length);
   });
 
@@ -381,18 +368,16 @@ describe('trasferimento su canale dati', () => {
     const [s, p] = await Promise.allSettled([serve, pull]);
     expect(p.status).toBe('rejected');
     expect(String((p as PromiseRejectedResult).reason)).toMatch(/hash/);
-    expect(s.status).toBe('rejected'); // il destinatario ha risposto ERR
+ expect(s.status).toBe('rejected');
     expect(t.receiverStore.chunkCount).toBe(0);
   });
 
   it('un mittente che invia più del dichiarato viene fermato', async () => {
     const data = randomData(2000);
     const t = await setup(data);
-    // L'offerta dice 1000 byte, il mittente ne manda 2000.
     const serve = serveOverLink(t.sendLink, async () => t.source).catch(() => undefined);
     const pull = pullOverLink(t.recvLink, { tid: 'tid-1', size: 1000 }, t.sink);
     await expect(pull).rejects.toThrow(/più dati/);
-    // Chi riceve avvisa subito il mittente (ERR): non lo lascia ad aspettare fino alla scadenza.
     await serve;
   });
 
@@ -426,7 +411,6 @@ describe('trasferimento su canale dati', () => {
     const data = randomData(CHUNK_BYTES * 2, 7);
     const t = await setup(data);
     const serve = serveOverLink(t.sendLink, async () => t.source, { idleMs: 3000 }).catch((e: unknown) => e);
-    // Un «destinatario» scorretto: dopo la richiesta inonda il canale di fotogrammi qualunque (oltre 64 KiB).
     await t.recvLink.send(new Uint8Array([1, ...new TextEncoder().encode('tid-1')]));
     for (let i = 0; i < 20; i++) await t.recvLink.send(new Uint8Array(16 * 1024).fill(9));
     const result = await serve;
@@ -436,7 +420,6 @@ describe('trasferimento su canale dati', () => {
 
   it('chi riceve non accumula senza limite: un mittente che inonda oltre la dimensione annunciata viene fermato', async () => {
     const t = await setup(randomData(500));
-    // Il «mittente» ignora le regole: manda subito molti fotogrammi DATA, ben oltre i 500 byte annunciati.
     const flood = (async () => {
       for (let i = 0; i < 60; i++) await t.sendLink.send(new Uint8Array([2, ...new Uint8Array(16 * 1024 - 1).fill(1)]));
     })().catch(() => undefined);

@@ -1,9 +1,3 @@
-/**
- * Dove stanno i plugin installati: nello stesso archivio cifrato dell'account (la cassaforte),
- * quindi protetti a riposo dalla password come tutto il resto. Gli ospiti non hanno archivio: per
- * loro non esiste un `PluginStore` e i plugin sono semplicemente indisponibili.
- */
-
 import type { Bytes } from '../core/bytes';
 import type { Storage } from '../core/storage';
 import type { Theme } from '../ui/theme';
@@ -21,14 +15,12 @@ export interface PluginRecord {
   enabled: boolean;
   installedAt: number;
   sha256: string;
-  /** Dimensione del modulo in byte (0 per i temi). */
   size: number;
   theme?: Theme;
 }
 
 export interface PluginStore {
   list(): Promise<PluginRecord[]>;
-  /** Salva (o sostituisce) un plugin: il record e, per i filtri, il modulo. */
   put(record: PluginRecord, wasm: Bytes | null): Promise<void>;
   getWasm(id: string): Promise<Bytes | undefined>;
   remove(id: string): Promise<void>;
@@ -63,7 +55,6 @@ export class StoragePluginStore implements PluginStore {
   }
 
   async put(record: PluginRecord, wasm: Bytes | null): Promise<void> {
-    // Prima il modulo, poi il record: un'interruzione a metà lascia al più un modulo orfano, mai un record senza modulo.
     if (wasm) await this.storage.putBlob(T_WASM, record.id, wasm);
     await this.storage.put(T_ROWS, record.id, record);
   }

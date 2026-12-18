@@ -22,7 +22,6 @@ const LEVEL_TEXT: Record<Level, string> = {
   trusted: 'Come Amico, e in più può inviarti file e documenti non compressi. Richiede il confronto del numero di sicurezza.',
 };
 
-/** Come viaggiano chiamate e allegati con questa persona, in parole. */
 function routeText(level: Level, useRelay: boolean): string {
   if (!useRelay || level === 'trusted') return 'Chiamate e allegati vanno direttamente tra i due dispositivi.';
   return 'Chiamate e allegati passano dal server relay per nascondere il tuo IP.';

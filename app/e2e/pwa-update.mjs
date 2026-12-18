@@ -1,4 +1,3 @@
-/** Aggiornamento della PWA: la versione nuova resta in attesa, l'utente la vede e la applica. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,7 +35,6 @@ try {
   });
   assert.ok(oldCache);
 
-  // "Pubblico" una versione nuova: cambia il nome della cache dentro sw.js, quindi i byte del service worker sono diversi.
   const swPath = path.join(served, 'sw.js');
   const next = 'ax-shell-nuovaversione0001';
   fs.writeFileSync(swPath, fs.readFileSync(swPath, 'utf8').replaceAll(oldCache, next));
@@ -57,7 +55,6 @@ try {
   await check('l\'utente vede l\'avviso e lo applica da Informazioni', async () => {
     await enterGuest(page);
     await go(page, '#/settings/about');
-    // Il segnale parte quando il browser avvisa; se l'aggiornamento è già in attesa all'apertura, compare comunque.
     await page.reload();
     await page.waitForSelector('.splash');
     await page.locator('.switch').count();

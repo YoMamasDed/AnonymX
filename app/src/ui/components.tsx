@@ -5,8 +5,6 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Icon, type IconName } from './icons';
 import { dismissToast, toasts } from './state';
 
-// ───────────────────────────── Pulsanti ─────────────────────────────
-
 type ButtonProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'size'> & {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'md' | 'sm';
@@ -45,8 +43,6 @@ export function IconButton({
   );
 }
 
-// ───────────────────────────── Campi ─────────────────────────────
-
 export function Field({
   label,
   hint,
@@ -83,7 +79,6 @@ type InputProps = JSX.InputHTMLAttributes<HTMLInputElement> & {
   label?: string;
   hint?: ComponentChildren;
   error?: string | null;
-  /** Mostra il pulsante occhio per scoprire/nascondere (campi password). */
   reveal?: boolean;
 };
 
@@ -186,8 +181,6 @@ export function Segmented<T extends string | number>({
   );
 }
 
-// ───────────────────────────── Piccoli elementi ─────────────────────────────
-
 export function Badge({ tone = 'neutral', children, title }: { tone?: 'neutral' | 'accent' | 'warn' | 'ok' | 'danger'; children: ComponentChildren; title?: string }) {
   return (
     <span class={`badge badge-${tone}`} title={title}>
@@ -225,10 +218,7 @@ export function Card({ children, class: cls }: { children: ComponentChildren; cl
   return <section class={`card${cls ? ` ${cls}` : ''}`}>{children}</section>;
 }
 
-// ───────────────────────────── Avatar (identicon) ─────────────────────────────
-
 function hashString(text: string): number[] {
-  // FNV-1a ripetuto con sali diversi: ci servono ~20 bit stabili, non crittografia.
   const out: number[] = [];
   for (let round = 0; round < 3; round++) {
     let h = 0x811c9dc5 ^ (round * 0x9e3779b1);
@@ -241,12 +231,10 @@ function hashString(text: string): number[] {
   return out;
 }
 
-/** Avatar di default: un motivo geometrico simmetrico, ricavato dall'identificativo. Non rivela nulla della persona. */
 export function Avatar({ id, size = 44, src, alt = '' }: { id: string; size?: number; src?: string | null; alt?: string }) {
   if (src) return <img class="avatar" src={src} width={size} height={size} alt={alt} style={{ width: `${size}px`, height: `${size}px` }} />;
   const [a, b, c] = hashString(id);
   const hue = (a! >>> 4) % 360;
-  // Un solo tracciato per tutte le celle: così non restano cuciture tra quadrati adiacenti.
   let d = '';
   let bits = b! ^ (c! << 3);
   for (let row = 0; row < 5; row++) {
@@ -271,8 +259,6 @@ export function Avatar({ id, size = 44, src, alt = '' }: { id: string; size?: nu
     </svg>
   );
 }
-
-// ───────────────────────────── Dialoghi ─────────────────────────────
 
 export function Modal({
   title,
@@ -326,7 +312,7 @@ export function Modal({
   return (
     <div class="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && dismissable && onClose()}>
       <div ref={ref} class={`modal${wide ? ' modal-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-        {/* div e non header/footer: dentro un dialogo non devono diventare punti di riferimento (banner/contentinfo) della pagina. */}
+ {}
         <div class="modal-head">
           <h2 id={titleId}>{title}</h2>
           {dismissable ? <IconButton icon="x" label="Chiudi" onClick={onClose} /> : null}
@@ -473,8 +459,6 @@ export function DialogHost() {
   );
 }
 
-// ───────────────────────────── Avvisi ─────────────────────────────
-
 export function ToastHost() {
   return (
     <div class="toasts" aria-live="polite" aria-atomic="false">
@@ -489,8 +473,6 @@ export function ToastHost() {
     </div>
   );
 }
-
-// ───────────────────────────── Utilità ─────────────────────────────
 
 function execCopyFallback(text: string): boolean {
   try {
@@ -512,7 +494,6 @@ function execCopyFallback(text: string): boolean {
   }
 }
 
-/** Copia negli appunti. Gli appunti sono visibili ad altre app: lo diciamo dove serve. */
 export async function copyText(text: string): Promise<boolean> {
   if (!text) return false;
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -526,9 +507,6 @@ export async function copyText(text: string): Promise<boolean> {
   return execCopyFallback(text);
 }
 
-// ───────────────────────────── Marchio e barre ─────────────────────────────
-
-/** Il marchio: un riquadro con una X. Solo tratti, nessun testo. */
 export function Logo({ size = 44 }: { size?: number }) {
   return (
     <svg class="brand-mark" viewBox="0 0 48 48" width={size} height={size} fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -539,7 +517,6 @@ export function Logo({ size = 44 }: { size?: number }) {
   );
 }
 
-/** Barra in alto di una pagina: indietro, titolo, azioni. */
 export function PageBar({
   title,
   sub,
@@ -552,7 +529,6 @@ export function PageBar({
   sub?: string;
   onBack?: () => void;
   backLabel?: string;
-  /** Mostra "indietro" anche sul PC (di norma serve solo con un pannello alla volta). */
   alwaysBack?: boolean;
   children?: ComponentChildren;
 }) {

@@ -1,5 +1,3 @@
-//! Componenti di interfaccia riutilizzabili (stesse classi CSS dell'app TypeScript).
-
 use crate::dom::{div, p, span, El};
 use crate::icons::icon;
 use crate::{App, Confirm};
@@ -26,7 +24,6 @@ pub fn icon_button(name: &str, label: &str, size: u32) -> El {
         .child(icon(name, size))
 }
 
-/// Etichetta + controllo + errore oppure suggerimento.
 pub fn field(label: &str, html_for: &str, control: El, hint: Option<&str>, error: Option<&str>) -> El {
     let mut f = div(if error.is_some() { "field has-error" } else { "field" });
     if !label.is_empty() {
@@ -98,7 +95,6 @@ pub fn text_input(o: InputOpts) -> El {
     field(o.label, o.id, input, o.hint, o.error)
 }
 
-/// Campo password con pulsante occhio (mostra/nascondi).
 #[allow(clippy::too_many_arguments)]
 pub fn password_field(
     id: &str,
@@ -175,7 +171,6 @@ pub fn badge(tone: &str, text: &str) -> El {
     span(&format!("badge badge-{tone}")).text(text)
 }
 
-/// Riquadro informativo: `kind` è "" (neutro), "callout-warn" oppure "callout-ok".
 pub fn callout(kind: &str, icon_name: &str, content: El) -> El {
     let class = if kind.is_empty() { "callout".to_string() } else { format!("callout {kind}") };
     div(&class).child(icon(icon_name, 18)).child(content)
@@ -189,12 +184,10 @@ pub fn card(title: &str, icon_name: &str, children: Vec<El>) -> El {
     c.kids(children)
 }
 
-/// Nome del marchio: Anonym<b>X</b>.
 pub fn brand_name() -> El {
     div("brand-name").text("Anonym").child(El::new("b").text("X"))
 }
 
-/// Avatar di default: motivo geometrico simmetrico ricavato dall'identificativo (non rivela nulla della persona).
 pub fn avatar(id: &str, size: u32) -> El {
     let hash = |round: u32| -> u32 {
         let mut h = 0x811c_9dc5u32 ^ round.wrapping_mul(0x9e37_79b1);
@@ -239,7 +232,6 @@ fn icons_svg_identicon(d: &str, size: &str, px: &str, hue: u32) -> El {
         .child(El::svg("path").attr("d", d))
 }
 
-/// Stato della connessione (in questa tappa il motore di rete non è ancora collegato).
 pub fn connection_status(label: &str, tone: &str) -> El {
     span(&format!("status status-{tone}"))
         .attr("role", "status")
@@ -269,7 +261,6 @@ pub fn toast_host(app: &App) -> El {
     host
 }
 
-/// Modale di conferma (stessa struttura di `Modal` + `confirmDialog`).
 pub fn confirm_modal(c: &Confirm) -> El {
     let mut modal = div("modal").attr("role", "dialog").attr("aria-modal", "true").attr("data-action", "noop");
     modal = modal.child(
@@ -289,7 +280,6 @@ pub fn confirm_modal(c: &Confirm) -> El {
     div("modal-backdrop").attr("role", "presentation").act("confirm-no").child(modal)
 }
 
-/// Piccolo riquadro di avviso "non ancora portato" usato nelle sezioni in arrivo.
 #[allow(dead_code)]
 pub fn not_ported(text: &str) -> El {
     callout("callout-warn", "info", div("").text(text))

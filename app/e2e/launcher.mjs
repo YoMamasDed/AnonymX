@@ -1,11 +1,3 @@
-/**
- * Prova dell'avvio in locale (`node tools/local.mjs`), così come lo userà chi lo lancia sul proprio PC:
- * il processo vero, due browser veri, un messaggio da una persona all'altra. Verifica anche gli errori che l'utente
- * può incontrare (porta occupata) e che il processo non scriva nulla su stderr.
- *
- *   node e2e/launcher.mjs
- */
-
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,13 +43,11 @@ try {
   check('parte e dice dove aprire l\'app', await waitFor(() => proc.stdout.includes(url)), proc.stdout.split('\n').find((l) => l.includes('Apri')) ?? proc.stderr);
   check('dice che il relay TURN non è configurato', /TURN: non configurato/.test(proc.stdout));
 
-  // Intestazioni di sicurezza servite anche in locale: stesse CSP della produzione.
   const page = await fetch(url);
   const worker = await fetch(`${url}plugin-worker.js`);
   check('la pagina ha la CSP con frame-ancestors', /frame-ancestors 'none'/.test(page.headers.get('content-security-policy') ?? ''));
   check('il Worker dei plugin ha la sua CSP (senza rete, con wasm)', /connect-src 'none'/.test(worker.headers.get('content-security-policy') ?? '') && /wasm-unsafe-eval/.test(worker.headers.get('content-security-policy') ?? ''));
 
-  // Una seconda copia sulla stessa porta: errore chiaro, nessun disastro.
   const second = run(port);
   const code = await Promise.race([second.exited, sleep(10_000).then(() => 'timeout')]);
   if (code === 'timeout') second.child.kill();

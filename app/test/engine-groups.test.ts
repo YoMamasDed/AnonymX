@@ -54,7 +54,6 @@ describe('gruppi cifrati end-to-end', () => {
     await waitUntil(() => bob.m.getGroup(g.id)?.name === 'Team Segreto', 'Bob riceve il gruppo');
     await waitUntil(() => carla.m.getGroup(g.id)?.name === 'Team Segreto', 'Carla riceve il gruppo');
 
-    // Alice promuove Bob a moderatore con etichetta personalizzata.
     await alice.m.setGroupMemberRole(g.id, bob.m.fingerprint, 'mod', 'Tech');
     await waitUntil(
       () => bob.m.getGroup(g.id)?.members.find((m) => m.id === bob.m.fingerprint)?.role === 'mod',
@@ -68,7 +67,6 @@ describe('gruppi cifrati end-to-end', () => {
       'Bob riceve m1',
     );
 
-    // Bob risponde e reagisce con emoji.
     const m2 = await bob.m.sendGroupMessage(g.id, genId, 'Grazie Alice!', m1.id);
     await bob.m.toggleGroupReaction(g.id, genId, m1.id, '🔥');
     await waitUntil(
@@ -81,14 +79,12 @@ describe('gruppi cifrati end-to-end', () => {
       'Carla vede risposta e reazione',
     );
 
-    // Alice modifica il proprio messaggio.
     await alice.m.editGroupMessage(g.id, genId, m1.id, 'Benvenuti tutti!');
     await waitUntil(
       async () => (await bob.m.getGroupMessages(g.id, genId)).find((m) => m.id === m1.id)?.text === 'Benvenuti tutti!',
       'Bob vede la modifica',
     );
 
-    // Bob (mod) fissa m1 ed elimina un messaggio di Carla.
     await bob.m.toggleGroupPin(g.id, genId, m1.id);
     await waitUntil(
       () => alice.m.getGroup(g.id)?.channels.find((c) => c.id === genId)?.pinnedIds.includes(m1.id) === true,
@@ -159,16 +155,13 @@ describe('gruppi cifrati end-to-end', () => {
     await waitUntil(() => Boolean(bob.m.getGroup(g.id)), 'Bob sincronizzato');
 
     const annId = g.channels.find((c) => c.kind === 'announcements')!.id;
-    // Bob (membro semplice) non può scrivere in #annunci.
     await expect(bob.m.sendGroupMessage(g.id, annId, 'Provo a scrivere')).rejects.toThrow(/admin/i);
-    // Alice (owner) sì.
     const annMsg = await alice.m.sendGroupMessage(g.id, annId, 'Nuova release!');
     await waitUntil(
       async () => (await bob.m.getGroupMessages(g.id, annId)).some((m) => m.id === annMsg.id),
       'Bob riceve annuncio',
     );
 
-    // Alice crea un terzo canale.
     const devCh = await alice.m.createGroupChannel(g.id, { name: 'Dev Room', topic: 'Codice', kind: 'forum' });
     expect(devCh.name).toBe('dev-room');
     await waitUntil(
@@ -176,12 +169,10 @@ describe('gruppi cifrati end-to-end', () => {
       'Bob vede il nuovo canale',
     );
 
-    // Riavvio di Alice: gruppo, canali e messaggi persistono.
     const alice2 = await restart(alice);
     expect(alice2.m.getGroup(g.id)?.channels).toHaveLength(3);
     expect((await alice2.m.getGroupMessages(g.id, annId)).some((m) => m.id === annMsg.id)).toBe(true);
 
-    // Bob esce dal gruppo.
     await bob.m.leaveGroup(g.id);
     expect(bob.m.getGroup(g.id)).toBeUndefined();
     await waitUntil(

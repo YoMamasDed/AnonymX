@@ -1,5 +1,3 @@
-//! Avvertenza iniziale: i cinque fatti importanti su come funziona AnonymX.
-
 use crate::dom::{div, main_class, p, El};
 use crate::i18n;
 use crate::icons::{icon, logo};

@@ -1,11 +1,3 @@
-/**
- * Plugin locali: temi (solo dati) e filtri di testo in WebAssembly isolato.
- *
- * Qui si installano, si accendono e spengono, si rimuovono e si provano. Prima di installare si
- * mostra chiaramente COSA farebbe il plugin e cosa NON può fare, con l'impronta SHA-256 del
- * modulo da confrontare con quella dell'autore.
- */
-
 import { useRef, useState } from 'preact/hooks';
 
 import type { PluginInfo } from '../../../plugins/host';
@@ -24,7 +16,6 @@ function formatSize(bytes: number): string {
   return bytes < 1024 ? `${bytes} byte` : `${(bytes / 1024).toFixed(1).replace('.', ',')} KiB`;
 }
 
-/** Ciò che il plugin farebbe e, subito sotto, ciò che non può fare in nessun caso. */
 function Capabilities({ parsed }: { parsed: ParsedPlugin }) {
   const m = parsed.manifest;
   if (m.kind === 'theme') {
@@ -282,7 +273,6 @@ export function PluginsSettings() {
       setPasted('');
       notify(`«${parsed.manifest.name}» installato.`, 'ok');
     } catch (e) {
-      // I problemi del file si scrivono accanto al campo; gli altri (archivio pieno, Worker assente…) in un avviso.
       if (e instanceof PluginError && (e.code === 'invalid' || e.code === 'unavailable')) setError(e.message);
       else notify(describeError(e), 'error');
     } finally {

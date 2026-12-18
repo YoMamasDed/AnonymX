@@ -73,9 +73,7 @@ describe('WorkerRunner con un Worker vero', () => {
       const e = await rejection(runner.run('loop', 'outgoing', 'x'));
       expect(e.code).toBe('timeout');
       expect(Date.now() - started).toBeLessThan(2000);
-      // Il Worker del ciclo infinito è stato davvero terminato...
       await new Promise((r) => setTimeout(r, 100));
-      // ...e il successivo lavoro riparte da uno nuovo, ricaricando il modulo da solo.
       expect(await runner.run('eco', 'outgoing', 'di nuovo')).toBe('di nuovo');
       expect(workers.created()).toBe(before + 1);
     } finally {
@@ -151,7 +149,6 @@ describe('PluginHost: installazione e uso', () => {
     expect(first.host.activeCount('incoming')).toBe(1);
     first.host.dispose();
 
-    // Nuova «sessione» sullo stesso archivio.
     const second = make(store);
     await second.host.init();
     expect(second.host.list().map((p) => p.id)).toEqual(['oscura-numeri', 'calma-maiuscole']);
@@ -197,7 +194,7 @@ describe('PluginHost: installazione e uso', () => {
     await host.setEnabled('lettera', false);
     await host.install(await filter('lettera', ['outgoing'], await pluginWasm('(i32.store8 (i32.const 16384) (i32.const 66)) (i32.const 1)')));
     expect(host.list()).toHaveLength(1);
-    expect(host.list()[0]!.enabled).toBe(false); // era spento: resta spento
+ expect(host.list()[0]!.enabled).toBe(false);
     expect(await host.outgoing('x')).toBe('x');
     await host.setEnabled('lettera', true);
     expect(await host.outgoing('x')).toBe('B');
@@ -238,7 +235,6 @@ describe('PluginHost: installazione e uso', () => {
     const { storage, store } = newStore();
     const { host } = make(store);
     await host.init();
-    // Passa il controllo strutturale ma ha una funzione dell'interfaccia mancante: lo scopre il Worker.
     const incomplete = await wat(`(module (memory (export "memory") 1 1) (func (export "handle") (param i32 i32) (result i32) (i32.const 0)))`);
     const e = await rejection(host.install(await filter('incompleto', ['outgoing'], incomplete)));
     expect(e.code).toBe('invalid');
@@ -260,7 +256,7 @@ describe('PluginHost: ospiti', () => {
     expect(await host.outgoing('3331234567')).toBe('3331234567');
     expect(await host.incoming('URLO URLO URLO URLO')).toBe('URLO URLO URLO URLO');
     expect((await rejection(host.setEnabled('x', true))).code).toBe('unavailable');
-    expect(workers.created()).toBe(before); // nessun Worker, nemmeno per provare
+ expect(workers.created()).toBe(before);
   });
 
   it('nemmeno un Worker viene creato finché non serve davvero', async () => {
@@ -286,11 +282,9 @@ describe('PluginHost: guasti', () => {
       expect(e.message).toMatch(/«Inchiodato» non è riuscito a elaborare il messaggio, che quindi non è stato inviato/);
     }
     await new Promise((r) => setTimeout(r, 100));
-    // Nessun guasto cambia da solo lo stato: né in memoria né nell'archivio.
     expect(trouble).toEqual([]);
     expect(host.list().find((p) => p.id === 'inchiodato')!.enabled).toBe(true);
     expect((await store.list()).find((p) => p.id === 'inchiodato')!.enabled).toBe(true);
-    // Solo l'utente, spegnendolo, fa ripartire i messaggi; gli altri filtri lavorano ancora.
     await host.setEnabled('inchiodato', false);
     expect(await host.outgoing('il mio 3331234567')).toBe('il mio ••••••••••');
     expect(host.list().find((p) => p.id === 'oscura-numeri')!.enabled).toBe(true);
@@ -315,7 +309,6 @@ describe('PluginHost: guasti', () => {
     const { store } = newStore();
     const { host, trouble } = make(store);
     await host.init();
-    // Va in errore solo se il testo comincia per «E».
     const flaky = await pluginWasm(`(if (i32.eq (i32.load8_u (i32.const 1024)) (i32.const 69)) (then unreachable)) (i32.const -1)`);
     await host.install(await filter('instabile', ['incoming'], flaky));
     for (let i = 0; i < 5; i++) {
@@ -328,7 +321,6 @@ describe('PluginHost: guasti', () => {
   });
 
   it('un guasto in ENTRATA non tocca il filtro in USCITA dello stesso plugin (nessun messaggio avvelenato può spegnerlo)', async () => {
-    // hook 1 = entrata. In entrata il modulo dà errore o non finisce mai; in uscita risponde «X».
     const poisoned = async (inBody: string) =>
       pluginWasm(`(if (i32.eq (local.get $hook) (i32.const 1)) (then ${inBody})) (i32.store8 (i32.const 16384) (i32.const 88)) (i32.const 1)`);
     for (const [label, body, budget] of [
@@ -348,9 +340,7 @@ describe('PluginHost: guasti', () => {
       expect(info.problem, label).toMatch(/Sospeso per i messaggi in entrata/);
       expect(info.blocksSending, label).toBe(false);
       expect((await store.list())[0]!.enabled, label).toBe(true);
-      // L'uscita continua a passare dal filtro, esattamente come prima...
       expect(await host.outgoing('di nuovo'), label).toBe('X');
-      // ...e «Riprova» rimette in funzione anche l'entrata.
       await host.setEnabled('doppio', true);
       expect(host.list()[0]!.problem, label).toBeUndefined();
       expect(host.activeCount('incoming'), label).toBe(1);
@@ -363,7 +353,6 @@ describe('PluginHost: guasti', () => {
     await first.host.init();
     await first.host.install(await parsePluginFile(dist('oscura-numeri')));
     first.host.dispose();
-    // Un archivio lento: la lettura dei plugin finisce dopo che l'utente ha già premuto «Invia».
     const slow: PluginStore = {
       list: async () => {
         await new Promise((r) => setTimeout(r, 120));
@@ -375,7 +364,7 @@ describe('PluginHost: guasti', () => {
     };
     const { host } = make(slow);
     const starting = host.init();
-    const early = host.outgoing('il mio 3331234567'); // senza aspettare l'avvio
+ const early = host.outgoing('il mio 3331234567');
     expect(await early).toBe('il mio ••••••••••');
     await starting;
   });
@@ -392,7 +381,6 @@ describe('PluginHost: guasti', () => {
     const e = await rejection(host.outgoing('ciao'));
     expect(e.code).toBe('unavailable');
     expect(e.message).toMatch(/non è stato inviato/);
-    // In entrata non cambia nulla: si legge com'è.
     expect(await host.incoming('ciao')).toBe('ciao');
   });
 
@@ -445,7 +433,7 @@ describe('PluginHost: guasti', () => {
     await host.install(await filter('cancella', ['outgoing'], await pluginWasm(BODY.empty), 'Cancella'));
     const e = await rejection(host.outgoing('messaggio importante'));
     expect(e.message).toMatch(/cancellato tutto il testo/);
-    expect((await host.outgoing('   ')).trim()).toBe(''); // niente da cancellare: non è colpa del filtro
+ expect((await host.outgoing(' ')).trim()).toBe('');
   });
 
   it('l\'uscita dei plugin è ripulita come ogni altro testo (bidi, controlli) e limitata nella lunghezza', async () => {
@@ -455,7 +443,6 @@ describe('PluginHost: guasti', () => {
     const w = writesBytes('\\e2\\80\\aeabc\\01x', 8);
     await host.install(await filter('sporco', ['outgoing'], await pluginWasm(w.body, { extra: w.extra })));
     expect(await host.outgoing('qualunque')).toBe('abcx');
-    // Un eco su ingressi lunghi non può superare la lunghezza di un messaggio.
     await host.remove('sporco');
     await host.install(await filter('lungo', ['incoming'], await pluginWasm(BODY.echo)));
     const huge = 'a'.repeat(8000);
@@ -478,11 +465,9 @@ describe('PluginHost: guasti', () => {
     const e = await rejection(host.outgoing('3331234567'));
     expect(e.code).toBe('unavailable');
     expect(e.message).toMatch(/«Oscura numeri lunghi» non funziona.*il messaggio non è stato inviato/s);
-    // L'unico modo di inviare senza il filtro è spegnerlo, di proposito.
     await host.setEnabled('oscura-numeri', false);
     expect(await host.outgoing('3331234567')).toBe('3331234567');
     expect((await store.list())[0]!.enabled).toBe(false);
-    // Un'altra sessione, dove i Worker ci sono, lo trova spento come l'utente l'ha lasciato.
     const again = make(store);
     await again.host.init();
     expect(again.host.list()[0]!.problem).toBeUndefined();
@@ -520,7 +505,6 @@ describe('PluginHost: guasti', () => {
     expect(host.list()[0]).toMatchObject({ enabled: true, blocksSending: true });
     expect((await store.list())[0]!.enabled).toBe(true);
     expect((await rejection(host.outgoing('3331234567'))).code).toBe('unavailable');
-    // «Riprova» con il modulo ancora rotto fallisce con una frase chiara e lascia tutto com'era.
     await rejection(host.setEnabled('oscura-numeri', true));
     expect(host.list()[0]!.blocksSending).toBe(true);
     await host.setEnabled('oscura-numeri', false);
@@ -535,7 +519,7 @@ describe('PluginHost: guasti', () => {
     await host.install(await parsePluginFile(dist('calma-maiuscole')));
     const text = 'URLO URLO URLO URLO';
     expect(await host.incoming(text)).toBe('urlo urlo urlo urlo');
-    expect(await host.incoming(text)).toBe('urlo urlo urlo urlo'); // dalla cache
+ expect(await host.incoming(text)).toBe('urlo urlo urlo urlo');
     const rev = host.revision;
     await host.setEnabled('calma-maiuscole', false);
     expect(host.revision).toBeGreaterThan(rev);

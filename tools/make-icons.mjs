@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Genera le icone della PWA da un unico disegno SVG, renderizzandolo con Chromium.
- *
- *   node tools/make-icons.mjs
- *
- * Scrive in app/public/icons/: icon.svg, icon-192.png, icon-512.png,
- * icon-maskable-512.png, apple-touch-icon.png, favicon-32.png.
- * Il disegno sta dentro la "zona sicura" (80% centrale) richiesta dalle icone maschera di Android.
- */
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';

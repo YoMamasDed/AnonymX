@@ -1,77 +1,35 @@
-/**
- * Configurazione del signaling server.
- *
- * Tutto arriva da variabili d'ambiente e viene validato all'avvio: se una
- * configurazione è incoerente il processo deve morire subito, non degradare
- * silenziosamente verso un comportamento meno sicuro.
- */
-
 import { normalizeAudience } from './protocol.js';
 
 export interface Config {
-  /** Porta di ascolto. */
   readonly port: number;
-  /** Interfaccia di bind. */
   readonly host: string;
 
-  /** Tetto rigido di dimensione per un singolo frame WebSocket (byte). */
   readonly maxFrameBytes: number;
-  /** Tetto rigido per il campo `payload` di un RELAY, dopo decodifica base64. */
   readonly maxPayloadBytes: number;
 
-  /** Secondi entro cui una connessione deve autenticarsi, poi viene chiusa. */
   readonly challengeTtlSec: number;
-  /** Secondi senza traffico dopo i quali la sessione viene chiusa. */
   readonly heartbeatTimeoutSec: number;
-  /** Intervallo di controllo dell'inattività. */
   readonly heartbeatIntervalSec: number;
 
-  /** Token bucket: capacità e ricarica per sessione autenticata. */
   readonly relayBurst: number;
   readonly relayRefillPerSec: number;
-  /** Token bucket: tentativi di AUTH per origine, prima dell'autenticazione. */
   readonly authBurst: number;
   readonly authRefillPerSec: number;
-  /** Connessioni simultanee consentite per origine di rete (per gli IPv6: per prefisso /64). */
   readonly maxConnectionsPerOrigin: number;
-  /** Tetto GLOBALE di connessioni simultanee (autenticate o no): protegge memoria e descrittori. */
   readonly maxConnections: number;
-  /** Token bucket GLOBALE sulle verifiche di AUTH (ciascuna costa una verifica Ed25519): vale per tutte le origini insieme. */
   readonly authGlobalBurst: number;
   readonly authGlobalRefillPerSec: number;
-  /** Frame ammessi da una connessione PRIMA di autenticarsi (AUTH, qualche PING): oltre, viene chiusa. */
   readonly maxPreAuthFrames: number;
-  /**
-   * Byte che il server accetta di tenere in coda verso un client che non legge. Oltre questa soglia la connessione
-   * viene TRONCATA: senza, un client che non legge farebbe crescere la memoria del processo (RAM-only) senza limite.
-   */
   readonly maxBufferedBytes: number;
 
-  /** Segreto condiviso con coturn per le credenziali TURN a tempo. */
   readonly turnSecret: string | null;
-  /** URI del relay TURN comunicati al client. */
   readonly turnUris: readonly string[];
-  /** Validità delle credenziali TURN emesse. */
   readonly turnTtlSec: number;
 
-  /**
-   * Audience attesa nell'AUTH, es. "wss://signal.example.com". Null solo in
-   * sviluppo: in produzione è obbligatoria, e deve essere wss.
-   */
   readonly audience: string | null;
 
-  /**
-   * Se true l'origine di rete per i rate limit si legge dall'ultimo hop di
-   * X-Forwarded-For. Da attivare SOLO dietro un reverse proxy fidato: senza,
-   * tutti i client appaiono provenire dal proxy e condividono lo stesso limite.
-   */
   readonly trustProxy: boolean;
 
-  /**
-   * Se non vuoto, l'header Origin dell'upgrade WebSocket deve essere in elenco.
-   * Impedisce che pagine web arbitrarie usino il server come relay gratuito.
-   * Non è una difesa di sicurezza (l'autenticazione è crittografica): è igiene.
-   */
   readonly allowedOrigins: readonly string[];
 }
 
@@ -186,7 +144,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (config.maxPreAuthFrames < 1) {
     throw new ConfigError('ANONYMX_MAX_PREAUTH_FRAMES deve essere almeno 1');
   }
-  // Un solo frame consegnato deve starci con margine, altrimenti ogni inoltro sembrerebbe "client lento".
   if (config.maxBufferedBytes < 2 * config.maxFrameBytes) {
     throw new ConfigError('ANONYMX_MAX_BUFFERED_BYTES deve essere almeno il doppio di ANONYMX_MAX_FRAME_BYTES');
   }

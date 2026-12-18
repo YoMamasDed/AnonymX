@@ -1,23 +1,3 @@
-/**
- * Chiamate vocali P2P.
- *
- *   chiamante                                       chiamato
- *   ─────────                                       ────────
- *   start():  microfono, raccolta candidati
- *             rtc{call, offer, sdp}  ─────────────▶ onOffer(): controlla livello (Amico+), non occupato,
- *                                                    forma dell'SDP; mostra "chiamata in arrivo"
- *             ◀──────────────  rtc{call, ring}
- *                                                    accept(): SOLO ora chiede il microfono e raccoglie
- *                                                    i candidati (prima di rispondere non si espone nulla)
- *             ◀──────────────  rtc{call, answer, sdp}
- *             audio diretto (DTLS-SRTP), oppure via relay TURN
- *             rtc{call, end}  ◀──────────────────▶  rtc{call, end}
- *
- * Privacy: l'indirizzo IP di chi risponde non lascia il suo dispositivo finché non accetta; con la
- * policy "relay" (di default, per chi non è Amico Fidato) l'altro vede soltanto l'indirizzo del
- * server TURN. Una sola chiamata alla volta. Il video non esiste: l'SDP con altre sezioni media è scartato.
- */
-
 import { deferred } from './async.js';
 import { UserError } from './errors.js';
 import { allowed } from './permissions.js';
@@ -30,7 +10,6 @@ import { newId16, type RtcMessage, type RtcReason } from './wire.js';
 export interface CallHost extends RtcHost {
   readonly selfFingerprint: string;
   isOnline(): boolean;
-  /** Scrive una riga di sistema nella chat; `missed` la conta anche tra i non letti. */
   logCall(contactId: string, text: string, options?: { missed?: boolean }): Promise<void>;
   ringMs?: number;
   connectMs?: number;
@@ -43,7 +22,6 @@ export interface CallInfo {
   contactId: string;
   dir: 'in' | 'out';
   state: CallState;
-  /** Istante (ms) in cui la conversazione è cominciata. */
   activeSince?: number;
   muted: boolean;
 }
@@ -79,8 +57,6 @@ export class CallService {
 
   constructor(private readonly host: CallHost) {}
 
-  // ───────────── stato per l'interfaccia ─────────────
-
   info(): CallInfo | null {
     const c = this.current;
     if (!c || c.ended) return null;
@@ -103,8 +79,6 @@ export class CallService {
   private changed(): void {
     this.host.emit({ type: 'call' });
   }
-
-  // ───────────── azioni dell'utente ─────────────
 
   async start(contactId: string): Promise<void> {
     const h = this.host;
@@ -187,13 +161,11 @@ export class CallService {
     }
   }
 
-  /** Rifiuta una chiamata in arrivo. */
   decline(): void {
     const call = this.current;
     if (call?.dir === 'in' && call.state === 'ringing') this.finish(call, 'declined-by-me', 'declined');
   }
 
-  /** Chiude la chiamata, in qualunque stato sia. */
   hangup(): void {
     const call = this.current;
     if (!call) return;
@@ -208,8 +180,6 @@ export class CallService {
     call.session?.setMuted(muted);
     this.changed();
   }
-
-  // ───────────── messaggi in arrivo ─────────────
 
   onRtc(contactId: string, msg: RtcMessage): void {
     if (this.closed) return;
@@ -250,24 +220,22 @@ export class CallService {
     const reply = (why: RtcReason) => {
       void h.sendRtc(contactId, { k: 'rtc', sid: msg.sid, p: 'call', op: 'end', why }, 15_000).catch(() => undefined);
     };
-    if (!this.offerAllowed(contactId)) return; // inondazione di chiamate: silenzio
-    if (checkRemoteSdp(msg.sdp, 'call') !== null) return; // non è una chiamata solo-audio: scartata
+ if (!this.offerAllowed(contactId)) return;
+ if (checkRemoteSdp(msg.sdp, 'call') !== null) return;
     if (!allowed('voiceCall', c.levelIGive, c.kind, h.selfKind)) return reply('denied');
     if (!h.rtc) return reply('failed');
 
     const cur = this.current;
     if (cur && !cur.ended) {
-      if (cur.sid === msg.sid) return; // doppione
+ if (cur.sid === msg.sid) return;
       const calling = cur.contactId === contactId && cur.dir === 'out' && (cur.state === 'starting' || cur.state === 'calling' || cur.state === 'ringing');
       if (!calling) {
         reply('busy');
-        // Chi era occupato deve poter vedere che qualcuno ha provato a chiamarlo.
         void h.logCall(contactId, 'Chiamata persa', { missed: true }).catch(() => undefined);
         return;
       }
-      // Ci stiamo chiamando a vicenda nello stesso istante: vince chi ha il fingerprint minore.
-      if (h.selfFingerprint < c.id) return; // la nostra chiamata vince; l'altro abbandonerà la sua
-      this.finish(cur, 'glare'); // la nostra perde: si risponde alla sua
+ if (h.selfFingerprint < c.id) return;
+ this.finish(cur, 'glare');
     }
 
     const call: Call = {
@@ -319,13 +287,10 @@ export class CallService {
     }
   }
 
-  // ───────────── sessione audio ─────────────
-
   private attach(call: Call, session: AudioSession): void {
     call.session = session;
     session.onRemoteStream(() => this.changed());
     session.onClosed(() => {
-      // La sessione cade da sola (rete persa, l'altro ha chiuso il browser): è una fine di chiamata.
       if (!call.ended) this.finish(call, call.everConnected ? 'hangup' : 'failed', call.everConnected ? undefined : 'failed');
     });
     if (call.muted) session.setMuted(true);
@@ -348,17 +313,11 @@ export class CallService {
     this.changed();
   }
 
-  // ───────────── fine chiamata ─────────────
-
   private clearTimer(call: Call): void {
     if (call.timer) clearTimeout(call.timer);
     call.timer = null;
   }
 
-  /**
-   * Chiude la chiamata, avvisa l'altro (se `notify`), libera microfono e connessione e lascia
-   * una riga nella chat. Si può invocare più volte: la prima vince.
-   */
   private finish(call: Call, outcome: Outcome, notify?: RtcReason): void {
     if (call.ended) return;
     call.ended = true;
@@ -420,8 +379,6 @@ export class CallService {
     this.changed();
   }
 
-  // ───────────── annullamenti ─────────────
-
   abortContact(contactId: string): void {
     const call = this.current;
     if (call && call.contactId === contactId) this.finish(call, 'silent', 'hangup');
@@ -434,7 +391,6 @@ export class CallService {
   }
 }
 
-/** Per l'interfaccia: il contatto con cui si è in chiamata, se esiste ancora. */
 export function callPeer(contacts: Contact[], info: CallInfo | null): Contact | undefined {
   return info ? contacts.find((c) => c.id === info.contactId) : undefined;
 }

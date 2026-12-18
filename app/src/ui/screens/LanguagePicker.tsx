@@ -125,7 +125,6 @@ function LanguageSelectorBody({ selected, onSelect }: SelectorBodyProps) {
   );
 }
 
-/** Schermata di scelta lingua mostrata al primo avvio (e apribile da Disclaimer/Auth). */
 export function LanguagePicker() {
   const existing = language.value;
   const [selected, setSelected] = useState<string>(existing ?? 'en');
@@ -168,7 +167,6 @@ export function LanguagePicker() {
   );
 }
 
-/** Pannello Impostazioni → Lingua: cambia la lingua dell'app in qualsiasi momento. */
 export function LanguageSettings() {
   const current = findLanguage(language.value);
 

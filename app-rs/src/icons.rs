@@ -1,5 +1,3 @@
-//! Icone a tratto singolo (24×24) e marchio AnonymX. Solo dati statici.
-
 use crate::dom::El;
 
 fn paths(name: &str) -> &'static [&'static str] {
@@ -83,7 +81,6 @@ pub fn icon(name: &str, size: u32) -> El {
     svg
 }
 
-/// Il marchio: un riquadro con una X. Solo tratti, nessun testo.
 pub fn logo(size: u32) -> El {
     let s = size.to_string();
     El::svg("svg")

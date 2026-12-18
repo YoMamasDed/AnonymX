@@ -60,7 +60,6 @@ describe('vault: ciclo di vita', () => {
     (await Vault.create(u, 'giusta', FAST)).lock();
     await expect(Vault.unlock(u, 'sbagliata', FAST)).rejects.toBeInstanceOf(VaultAuthError);
     await expect(Vault.unlock(uname(), 'giusta', FAST)).rejects.toBeInstanceOf(VaultAuthError);
-    // E non lascia un database vuoto per il nome inesistente.
     const ghost = uname();
     await expect(Vault.unlock(ghost, 'x', FAST)).rejects.toBeInstanceOf(VaultAuthError);
     expect(await Vault.exists(ghost)).toBe(false);
@@ -114,7 +113,6 @@ describe('vault: cosa finisce su disco', () => {
     }
     expect(dbNameFor(u)).not.toContain(u);
     expect(dbNameFor(u)).toMatch(/^ax1-[0-9a-f]{32}$/);
-    // Gli id sono opachi e di lunghezza fissa (HMAC-SHA256 in base64url).
     for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
@@ -162,8 +160,6 @@ describe('vault: integrità', () => {
     await v.put('a', 'x', { n: 1 });
     await v.put('b', 'x', { n: 2 });
     const { keys, rows } = await rawRows(u);
-    // Il contenuto cifrato di una riga messo sotto la chiave e l'etichetta dell'altra tabella
-    // (l'ordine delle righe dipende dalle chiavi opache, quindi non sappiamo quale sia quale).
     await rawPut(u, keys[1]!, { ...rows[0]!, tag: rows[1]!.tag });
     const results = await Promise.allSettled([v.get('a', 'x'), v.get('b', 'x')]);
     const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -269,14 +265,13 @@ describe('vault: rotazione delle chiavi', () => {
 
     const after = await rawRows(u);
     expect(after.keys).toHaveLength(before.keys.length);
-    expect(after.keys.some((k) => before.keys.includes(k))).toBe(false); // id opachi ricalcolati
-    expect(after.rows.some((r) => before.rows.some((o) => o.tag === r.tag))).toBe(false); // etichette idem
+ expect(after.keys.some((k) => before.keys.includes(k))).toBe(false);
+ expect(after.rows.some((r) => before.rows.some((o) => o.tag === r.tag))).toBe(false);
     for (let i = 0; i < 20; i++) expect(await v.get('m', String(i))).toEqual({ i, testo: `messaggio ${i}` });
     expect(await v.getBlob('media', 'b')).toEqual(utf8('binario'));
     expect((await v.list('m')).length).toBe(20);
     v.lock();
 
-    // E dopo un nuovo sblocco i dati ci sono ancora: l'header nuovo è coerente.
     const again = await Vault.unlock(u, 'pw', FAST);
     expect(await again.get('m', '7')).toEqual({ i: 7, testo: 'messaggio 7' });
     again.lock();
@@ -363,7 +358,6 @@ describe('vault: blocchi di allegati', () => {
     v.lock();
     expect(await destroyExpiredVaults()).toBeGreaterThanOrEqual(1);
     expect(await Vault.exists(u)).toBe(false);
-    // Un account ricreato con lo stesso nome non vede i blocchi del precedente.
     const fresh = await Vault.create(u, 'pw', FAST);
     expect(await fresh.getChunk('y.0')).toBeUndefined();
     fresh.lock();
@@ -409,7 +403,6 @@ describe('vault: auto-distruzione', () => {
   });
 });
 
-/** Un'implementazione minima dei Web Locks (esclusivi, `ifAvailable`), come quella dei browser. */
 function fakeLocks() {
   const held = new Set<string>();
   return {
@@ -439,9 +432,7 @@ describe('un solo apritore per account (Web Locks)', () => {
     expect(locks.held.size).toBe(1);
     await first.put('t', 'k', { a: 1 });
 
-    // Password giusta, ma l'account è già aperto altrove.
     await expect(Vault.unlock(name, 'password-lunga-1', FAST)).rejects.toBeInstanceOf(VaultBusyError);
-    // Il tentativo fallito non ha rilasciato né rubato il blocco della prima.
     expect(locks.held.size).toBe(1);
     expect(await first.get('t', 'k')).toEqual({ a: 1 });
 

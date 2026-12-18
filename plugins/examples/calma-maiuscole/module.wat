@@ -1,6 +1,3 @@
-;; Calma le maiuscole — filtro «incoming» (solo per mostrare).
-;; Se il testo ha almeno 8 lettere ASCII e almeno il 70% di esse è maiuscolo, le lettere A–Z diventano a–z.
-;; Gli altri byte (anche quelli dei caratteri accentati ed emoji, tutti ≥ 0x80) restano identici.
 (module
   (memory (export "memory") 1 1)
   (func (export "input_ptr") (result i32) (i32.const 1024))
@@ -11,7 +8,6 @@
   (func (export "handle") (param $hook i32) (param $len i32) (result i32)
     (local $i i32) (local $c i32) (local $letters i32) (local $upper i32)
     (if (i32.ne (local.get $hook) (i32.const 1)) (then (return (i32.const -1))))
-    ;; Primo passaggio: conta lettere e maiuscole.
     (block $counted
       (loop $count
         (br_if $counted (i32.ge_u (local.get $i) (local.get $len)))
@@ -24,11 +20,9 @@
           (then (local.set $letters (i32.add (local.get $letters) (i32.const 1)))))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
         (br $count)))
-    ;; Troppo poche lettere, o non abbastanza urlate: lascia com'è.
     (if (i32.lt_u (local.get $letters) (i32.const 8)) (then (return (i32.const -1))))
     (if (i32.lt_u (i32.mul (local.get $upper) (i32.const 100)) (i32.mul (local.get $letters) (i32.const 70)))
       (then (return (i32.const -1))))
-    ;; Secondo passaggio: copia abbassando le maiuscole.
     (local.set $i (i32.const 0))
     (block $copied
       (loop $copy

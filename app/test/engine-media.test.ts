@@ -37,11 +37,6 @@ const mk = async (name: string, options: PeerOptions = {}): Promise<Peer> => {
   return p;
 };
 
-/**
- * Una promessa lasciata in sospeso da un test fallito diventerebbe un «unhandled rejection», e il
- * modulo asm di Curve25519 trasforma ogni rifiuto non gestito in un abort del processo: si perde il
- * vero messaggio d'errore del test. Qui si segna la promessa come "vista" senza cambiarne l'esito.
- */
 const guard = <T>(p: Promise<T>): Promise<T> => {
   p.catch(() => undefined);
   return p;
@@ -60,7 +55,6 @@ function pseudo(n: number, seed = 1): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/** Contenuti con la "firma" giusta del formato, ma corpo arbitrario. */
 const png = (n: number, seed = 1) => {
   const b = pseudo(n, seed);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -77,7 +71,6 @@ const webm = (n: number, seed = 1) => {
   return b;
 };
 
-/** Due utenti che si concedono a vicenda `level` (e lo sanno). */
 async function pair(level: 'unknown' | 'friend' | 'trusted', a: PeerOptions = {}, b: PeerOptions = {}): Promise<{ alice: Peer; bob: Peer }> {
   const alice = await mk('Alice', a);
   const bob = await mk('Bob', b);
@@ -114,7 +107,7 @@ function forgeOffer(over: Partial<Extract<AppMessage, { k: 'media' }>> = {}): Ex
 describe('allegati: foto e note vocali tra Amici', () => {
   it('una foto arriva direttamente in P2P, si scarica da sola, ed è identica (senza passare dal relay di default)', async () => {
     const { alice, bob } = await pair('friend');
-    const data = png(700 * 1024, 3); // 3 blocchi
+ const data = png(700 * 1024, 3);
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([data]), mime: 'image/png', w: 640, h: 480 });
 
     const got = await waitMedia(bob, alice.m.fingerprint, 'ready');
@@ -122,13 +115,11 @@ describe('allegati: foto e note vocali tra Amici', () => {
     const fetched = (await bob.m.getMediaBlob(alice.m.fingerprint, got.seq))!;
     expect(same(new Uint8Array(await fetched.blob.arrayBuffer()), data)).toBe(true);
 
-    // Chi ha inviato ha il suo originale, e il messaggio risulta consegnato.
     const out = (await mediaOut(alice, bob.m.fingerprint))[0]!;
     expect(out.media?.state).toBe('ready');
     await waitUntil(async () => (await mediaOut(alice, bob.m.fingerprint))[0]!.status === 'delivered', 'offerta consegnata');
     expect(same(new Uint8Array(await (await alice.m.getMediaBlob(bob.m.fingerprint, out.seq))!.blob.arrayBuffer()), data)).toBe(true);
 
-    // Di default il collegamento è diretto tra i due dispositivi (nessun relay TURN).
     expect(net.created).toHaveLength(2);
     const roles = net.created.map((c) => c.role).sort();
     expect(roles).toEqual(['answerer', 'offerer']);
@@ -137,7 +128,6 @@ describe('allegati: foto e note vocali tra Amici', () => {
       expect(c.config.policy).toBe('all');
       expect(c.config.servers).toEqual([]);
     }
-    // E non resta nulla di temporaneo: nessun trasferimento attivo, nessun blocco orfano.
     expect(bob.m.mediaTransfer(got.media!.blobId)).toBeUndefined();
   });
 
@@ -147,7 +137,6 @@ describe('allegati: foto e note vocali tra Amici', () => {
     const v = await waitMedia(bob, alice.m.fingerprint, 'ready');
     expect(v.media).toMatchObject({ type: 'voice', mime: 'audio/webm', name: 'Nota vocale', durationMs: 4200 });
 
-    // Il video supera la soglia di scaricamento automatico solo se grande; qui è piccolo ma NON è foto/voce: serve un tocco.
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'video', blob: new Blob([webm(50_000, 6)]), mime: 'video/webm' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered', 'video offerto', 1);
     await quiet(250);
@@ -162,7 +151,6 @@ describe('allegati: foto e note vocali tra Amici', () => {
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
     await quiet(300);
     expect(net.created).toHaveLength(0);
-    // Durante lo scaricamento l'interfaccia può leggere lo stato (rallento il canale per poterlo vedere).
     net.latencyMs = 30;
     const p = guard(bob.m.fetchMedia(alice.m.fingerprint, offered.seq));
     await waitUntil(() => bob.m.mediaTransfer(offered.media!.blobId) !== undefined, 'trasferimento avviato');
@@ -170,7 +158,6 @@ describe('allegati: foto e note vocali tra Amici', () => {
     await p;
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('ready');
     expect(bob.m.mediaTransfer(offered.media!.blobId)).toBeUndefined();
-    // Un secondo tocco su un allegato già pronto non fa nulla.
     await bob.m.fetchMedia(alice.m.fingerprint, offered.seq);
     expect(net.created).toHaveLength(2);
   });
@@ -186,33 +173,29 @@ describe('allegati: i livelli si applicano in ricezione', () => {
     await quiet(500);
     expect(await mediaIn(bob, alice.m.fingerprint)).toHaveLength(0);
     expect(net.created).toHaveLength(0);
-    // Un'offerta scartata non lascia nemmeno una riga.
     expect((await messages(bob, alice.m.fingerprint)).filter((m) => m.kind === 'media')).toHaveLength(0);
   });
 
   it('un Amico può inviare foto ma non file; l\'Amico Fidato anche i file', async () => {
     const { alice, bob } = await pair('friend');
     await expect(alice.m.sendMedia(bob.m.fingerprint, { type: 'file', blob: new Blob([utf8('contenuto')]), mime: 'application/pdf', name: 'a.pdf' })).rejects.toThrow(/Amico Fidato/);
-    // Forzato: Bob lo scarta.
     await forgeSend(alice, bob.m.fingerprint, forgeOffer({ t: 'file', mime: 'application/pdf', name: 'a.pdf' }));
     await quiet(400);
     expect(await mediaIn(bob, alice.m.fingerprint)).toHaveLength(0);
 
-    // Bob passa ad «Amico Fidato» (dopo aver verificato): ora i file passano.
     await bob.m.setVerified(alice.m.fingerprint, true);
     await bob.m.setLevel(alice.m.fingerprint, 'trusted');
     await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'trusted', 'Alice sa del nuovo livello');
     const doc = pseudo(40_000, 9);
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'file', blob: new Blob([doc]), mime: 'application/pdf', name: '../../relazione‮gpj.exe' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
-    // Il nome è ripulito (niente percorsi né bidi) e il file NON si scarica da solo.
     expect(offered.media!.name).toBe('relazionegpj.exe');
     await quiet(250);
     expect(net.created).toHaveLength(0);
     await bob.m.fetchMedia(alice.m.fingerprint, offered.seq);
     const done = await waitMedia(bob, alice.m.fingerprint, 'ready');
     const got = (await bob.m.getMediaBlob(alice.m.fingerprint, done.seq))!;
-    expect(got.blob.type).toBe('application/octet-stream'); // mai un tipo "apribile"
+ expect(got.blob.type).toBe('application/octet-stream');
     expect(same(new Uint8Array(await got.blob.arrayBuffer()), doc)).toBe(true);
   });
 
@@ -259,8 +242,6 @@ describe('allegati: i livelli si applicano in ricezione', () => {
 
 describe('allegati: guasti e attacchi durante il trasferimento', () => {
   it('se il mittente non è raggiungibile lo scaricamento resta in attesa (nessun segnale immediato), si annulla e si riprova', async () => {
-    // Il server non dice se il mittente è online: lo scaricamento non fallisce «subito»,
-    // resta in attesa della risposta finché non scade il timeout o l'utente annulla.
     const { alice, bob } = await pair('friend', {}, { autoDownload: false });
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(8000)]), mime: 'image/png' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
@@ -275,7 +256,6 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     await expect(pending).rejects.toThrow();
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('failed');
 
-    // Alice riapre l'app (stessi dati): il tocco su "Riprova" funziona.
     const alice2 = await restartPeer(server, alice, { rtc: net.factory() });
     peers.push(alice2);
     await waitUntil(() => bob.m.getContact(alice.m.fingerprint) !== undefined && alice2.m.status === 'online', 'Alice di nuovo online');
@@ -288,7 +268,6 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     const { alice, bob } = await pair('friend', {}, { autoDownload: false });
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(60_000, 4)]), mime: 'image/png' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
-    // Guasto sul canale del mittente: un fotogramma arriva alterato.
     const origCreate = net.links.push.bind(net.links);
     net.links.push = (...links) => {
       for (const l of links) l.corruptAt = 3;
@@ -307,11 +286,8 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     const good = await waitMedia(bob, alice.m.fingerprint, 'offered');
     const tid = good.media!.tid!;
 
-    // 1) stesso tid, hash annunciato diverso: il contenuto arriva ma la verifica fallisce
     await forgeSend(alice, bob.m.fingerprint, forgeOffer({ tid, t: 'image', mime: 'image/jpeg', size: real.length, sha: sha(utf8('altro')) }));
-    // 2) stesso tid, tipo dichiarato PNG ma i byte sono JPEG
     await forgeSend(alice, bob.m.fingerprint, forgeOffer({ tid, t: 'image', mime: 'image/png', size: real.length, sha: sha(real) }));
-    // 3) tid che Alice non ha mai avuto
     await forgeSend(alice, bob.m.fingerprint, forgeOffer({ size: 500 }));
     await waitUntil(async () => (await mediaIn(bob, alice.m.fingerprint)).length === 4, 'quattro offerte');
     const all = await mediaIn(bob, alice.m.fingerprint);
@@ -320,7 +296,6 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     await expect(bob.m.fetchMedia(alice.m.fingerprint, all[2]!.seq)).rejects.toThrow(/danneggiato|non corrisponde/);
     await expect(bob.m.fetchMedia(alice.m.fingerprint, all[3]!.seq)).rejects.toThrow(/non ha più/);
     expect((bob.storage as MemoryStorage).chunkCount).toBe(0);
-    // L'allegato vero, invece, si scarica regolarmente.
     await bob.m.fetchMedia(alice.m.fingerprint, all[0]!.seq);
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('ready');
   });
@@ -340,11 +315,9 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     const forBob = await waitMedia(bob, alice.m.fingerprint, 'ready');
     const created = net.created.length;
 
-    // Carol conosce il tid (se lo fosse fatto dire da Bob) e prova a richiederlo come se fosse suo.
     const offerSdp = (await net.factory().data({ policy: 'relay', servers: [] }, 'offerer').createOffer());
     await forgeSend(carol, alice.m.fingerprint, { k: 'rtc', sid: newId16().text, p: 'xfer', op: 'offer', sdp: offerSdp, ref: forBob.media!.tid! });
     await quiet(500);
-    // Alice non apre alcuna sessione di servizio per Carol (l'allegato non è in "tabella Carol").
     expect(net.created.slice(created).filter((c) => c.role === 'answerer')).toHaveLength(0);
   });
 
@@ -353,7 +326,6 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(3000)]), mime: 'image/png' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
     const tid = offered.media!.tid!;
-    // Bob manda ad Alice un'offerta con un SDP AUDIO per un trasferimento: va scartata.
     net.nextMedia = 'm=audio 9 UDP/TLS/RTP/SAVPF 111';
     const audioSdp = await net.factory().data({ policy: 'relay', servers: [] }, 'offerer').createOffer();
     const before = net.created.length;
@@ -369,13 +341,12 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
     net.leakHostCandidates = true;
     await expect(bob.m.fetchMedia(alice.m.fingerprint, offered.seq)).rejects.toThrow(/indirizzo IP/);
-    // Nessuna offerta è mai partita verso Alice.
     expect(net.created.filter((c) => c.role === 'answerer')).toHaveLength(0);
   });
 
   it('con «Nascondi IP con relay» attivo e senza server TURN, lo dice chiaramente invece di collegarsi in diretto', async () => {
     await server.stop();
-    server = await startRealServer(); // senza TURN
+ server = await startRealServer();
     const { alice, bob } = await pair('friend', {}, { autoDownload: false });
     await bob.m.setSettings({ useTurnRelay: true });
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(3000)]), mime: 'image/png' });
@@ -386,7 +357,7 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
 
   it('di default anche senza TURN e con un semplice Amico scambia la foto in modo diretto', async () => {
     await server.stop();
-    server = await startRealServer(); // senza TURN
+ server = await startRealServer();
     const { alice, bob } = await pair('friend', {}, { autoDownload: false });
     expect(alice.m.getSettings().useTurnRelay).toBe(false);
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(3000)]), mime: 'image/png' });
@@ -412,11 +383,9 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     const { alice, bob } = await pair('friend');
     await alice.m.setSettings({ useTurnRelay: true });
     await bob.m.setSettings({ useTurnRelay: true });
-    // Alice si fida di Bob (fidato), Bob di Alice no (amico).
     await alice.m.setVerified(bob.m.fingerprint, true);
     await alice.m.setLevel(bob.m.fingerprint, 'trusted');
     await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'trusted', 'Bob sa che Alice lo considera fidato');
-    // Bob invia a Alice: Alice è la destinataria e scarica; usa 'all' perché considera Bob fidato; Bob serve e usa 'relay'.
     await bob.m.sendMedia(alice.m.fingerprint, { type: 'image', blob: new Blob([png(4000)]), mime: 'image/png' });
     await waitMedia(alice, bob.m.fingerprint, 'ready');
     const aliceSession = net.created.find((c) => c.role === 'offerer')!;
@@ -444,7 +413,6 @@ describe('allegati: cancellazione e pulizia', () => {
     expect(store.chunkCount).toBe(2);
     expect(await alice.m.getMediaBlob(bob.m.fingerprint, first.seq)).toBeUndefined();
 
-    // Cancellazione reciproca della chat: spariscono tutti gli allegati di entrambi.
     await alice.m.requestWipe(bob.m.fingerprint);
     await waitUntil(() => bob.m.getContact(alice.m.fingerprint)?.pendingWipe?.initiator === 'them', 'Bob vede la richiesta');
     await bob.m.respondWipe(alice.m.fingerprint, true);
@@ -457,7 +425,6 @@ describe('allegati: cancellazione e pulizia', () => {
     const { alice, bob } = await pair('friend', {}, { autoDownload: false });
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(5000)]), mime: 'image/png' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
-    // Rallenta il canale per avere il tempo di bloccare a metà.
     net.latencyMs = 40;
     const fetching = bob.m.fetchMedia(alice.m.fingerprint, offered.seq).catch((e: unknown) => e);
     await waitUntil(() => bob.m.mediaTransfer(offered.media!.blobId) !== undefined, 'trasferimento avviato');
@@ -474,7 +441,6 @@ describe('allegati: cancellazione e pulizia', () => {
   it('alla riapertura si tolgono gli allegati rimasti a metà', async () => {
     const { alice, bob } = await pair('friend');
     const store = bob.storage as MemoryStorage;
-    // Simula un'app chiusa durante un trasferimento: metadati "incompleti" e due blocchi scritti.
     const w = await BlobWriter.create(store, alice.m.fingerprint, { id: 'orfano', dir: 'in', type: 'image', size: CHUNK_BYTES * 3, now: 1 });
     await w.write(pseudo(CHUNK_BYTES * 2 + 10));
     expect(store.chunkCount).toBe(2);
@@ -498,7 +464,6 @@ describe('allegati: cancellazione e pulizia', () => {
     expect((res as Error).message).toMatch(/annullato/);
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('failed');
     await waitUntil(() => (bob.storage as MemoryStorage).chunkCount === 0 && bob.m.mediaTransfer(blobId) === undefined, 'nessun residuo');
-    // Il mittente non resta con una sessione di servizio appesa: si può riprovare subito.
     net.latencyMs = 0;
     await bob.m.fetchMedia(alice.m.fingerprint, offered.seq);
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('ready');
@@ -520,25 +485,22 @@ describe('allegati: cancellazione e pulizia', () => {
 
 describe('foto «una sola volta»', () => {
   it('non si scarica da sola; si apre una volta, sparisce da entrambi i dispositivi e non si riapre', async () => {
-    const { alice, bob } = await pair('friend'); // Bob ha lo scaricamento automatico attivo
+ const { alice, bob } = await pair('friend');
     const data = jpeg(9000, 7);
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([data]), mime: 'image/jpeg', once: true });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered', 'foto una sola volta');
     expect(offered.media).toMatchObject({ once: true, state: 'offered' });
     expect((await mediaOut(alice, bob.m.fingerprint))[0]!.media).toMatchObject({ once: true, state: 'ready' });
 
-    // Nemmeno con lo scaricamento automatico attivo parte qualcosa: serve un tocco esplicito.
     await quiet(400);
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('offered');
     expect(net.created).toHaveLength(0);
 
-    // Scaricamento su richiesta: arriva, ma resta in locale finché non la si apre.
     await bob.m.fetchMedia(alice.m.fingerprint, offered.seq);
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media!.state).toBe('ready');
     expect(await bob.m.getMediaBlob(alice.m.fingerprint, offered.seq)).toBeDefined();
     expect((alice.storage as MemoryStorage).chunkCount).toBeGreaterThan(0);
 
-    // Apertura e chiusura: Bob consuma la foto, Alice riceve la ricevuta e cancella la sua copia.
     await bob.m.consumeOnceMedia(alice.m.fingerprint, offered.seq);
     expect((await mediaIn(bob, alice.m.fingerprint))[0]!.media).toMatchObject({ once: true, viewed: true });
     expect(await bob.m.getMediaBlob(alice.m.fingerprint, offered.seq)).toBeUndefined();
@@ -550,7 +512,6 @@ describe('foto «una sola volta»', () => {
       'contenuti eliminati da entrambi',
     );
 
-    // Consumare di nuovo non fa nulla; la foto non si può riaprire.
     await bob.m.consumeOnceMedia(alice.m.fingerprint, offered.seq);
     expect(await bob.m.getMediaBlob(alice.m.fingerprint, offered.seq)).toBeUndefined();
   });
@@ -562,14 +523,12 @@ describe('foto «una sola volta»', () => {
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
     await bob.m.fetchMedia(alice.m.fingerprint, offered.seq);
 
-    // Alice è offline mentre Bob apre la foto: la ricevuta non arriva e resta in coda.
     alice.m.stop();
     await quiet(200);
     await bob.m.consumeOnceMedia(alice.m.fingerprint, offered.seq);
     await quiet(300);
     expect((alice.storage as MemoryStorage).chunkCount).toBeGreaterThan(0);
 
-    // Alice riapre l'app: alla ritrasmissione successiva la ricevuta arriva e la copia sparisce.
     const alice2 = await restartPeer(server, alice, { clock, autoDownload: false });
     peers.push(alice2);
     await advanceUntil(

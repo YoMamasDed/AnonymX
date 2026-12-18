@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Prova end-to-end del signaling server (Worker locale con `wrangler dev` oppure
- * deployed su workers.dev). Parla lo stesso protocollo v2 del client:
- *
- *   node scripts/smoke.mjs --url wss://anonymx-signaling.<sottodominio>.workers.dev \
- *       --origin https://yomamasded.github.io --audience wss://anonymx-signaling.<sottodominio>.workers.dev
- *
- * Passi: 426 su HTTP semplice, 403 con Origin sbagliata, HELLO → AUTH → AUTH_OK,
- * PING → PONG, RELAY → DELIVER tra due identità, AUTH_ERR BAD_AUDIENCE con
- * audience sbagliata. Esce con codice diverso da zero al primo passo fallito.
- */
 
 import { generateKeyPairSync, sign as cryptoSign, createHash, randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
@@ -37,7 +26,6 @@ function makeIdentity() {
   };
 }
 
-/** Blob firmato: dominio ‖ 0x00 ‖ kind ‖ acceptsGuests ‖ pub(32) ‖ challenge(32) ‖ u16be(len(aud)) ‖ aud */
 function authBlob({ publicKeyRaw, challengeB64, kind, acceptsGuests, audience }) {
   const aud = Buffer.from(audience, 'utf8');
   const len = Buffer.alloc(2);
@@ -135,7 +123,6 @@ class Client {
     try {
       this.ws?.close();
     } catch {
-      // niente
     }
   }
 }
@@ -190,7 +177,6 @@ try {
     try {
       bad.terminate();
     } catch {
-      // niente
     }
     assert(outcome.kind === 'http' && outcome.status === 403, `atteso 403, ottenuto ${JSON.stringify(outcome)}`);
     return 'stato 403';

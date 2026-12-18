@@ -1,21 +1,3 @@
-/**
- * Controllo STRUTTURALE di un modulo WebAssembly, prima ancora di compilarlo.
- *
- * Il browser verifica che il modulo sia valido, ma non pone limiti a ciò che dichiara: una memoria
- * senza massimo può crescere fino a 4 GiB, una tabella senza massimo fino a milioni di voci. Qui si
- * leggono (con un lettore minimale e rigido) le sezioni che contano per la sicurezza e si rifiuta
- * tutto ciò che non rientra nei limiti. Se qualcosa non si riesce a leggere con certezza, si rifiuta.
- *
- * Regole:
- *  - nessuna importazione: il modulo non può chiamare nulla dall'esterno (né rete, né DOM, né storage);
- *  - esattamente una memoria, con massimo dichiarato ≤ 256 pagine (16 MiB), non condivisa, a 32 bit;
- *  - tabelle solo con massimo dichiarato ≤ 10.000 elementi;
- *  - nessuna funzione di avvio (`start`): il modulo si limita a esportare funzioni;
- *  - al più 64 KiB di sezioni "custom" e 256 KiB in totale.
- *
- * Questo controllo NON sostituisce la validazione del browser: i due si sommano.
- */
-
 import { PLUGIN_LIMITS, PluginError } from './types';
 
 const MAGIC = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -37,7 +19,6 @@ class Cursor {
     return this.bytes[this.pos++]!;
   }
 
-  /** LEB128 senza segno a 32 bit, al massimo 5 byte. */
   u32(): number {
     let result = 0;
     for (let i = 0; i < 5; i++) {
@@ -57,7 +38,6 @@ class Cursor {
 }
 
 export interface WasmInfo {
-  /** Pagine (da 64 KiB) iniziali e massime della memoria. */
   memory: { min: number; max: number };
 }
 
@@ -118,7 +98,6 @@ export function inspectWasm(bytes: Uint8Array): WasmInfo {
         memorySections++;
         if (body.u32() !== 1) throw reject('Il modulo deve avere una sola memoria.');
         const flags = body.u8();
-        // 0x00 = senza massimo, 0x02/0x03 = condivisa (thread), 0x04+ = 64 bit o altre varianti.
         if (flags === 0x00) throw reject('Il modulo non dichiara un limite massimo di memoria.');
         if (flags !== 0x01) throw reject('Il modulo usa una memoria condivisa o a 64 bit: non è ammesso.');
         const min = body.u32();
@@ -135,7 +114,6 @@ export function inspectWasm(bytes: Uint8Array): WasmInfo {
         throw reject('Il modulo ha una funzione di avvio: non è ammessa. Deve solo esportare funzioni.');
 
       default:
-        // Le altre sezioni (tipi, funzioni, globali, esportazioni, codice, dati…) le valida il browser.
         break;
     }
   }

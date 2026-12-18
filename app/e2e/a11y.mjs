@@ -1,4 +1,3 @@
-/** Controllo di accessibilità automatico (axe-core) sulle schermate principali, in tema scuro e chiaro. */
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { launch, newClient, startStack } from './stack.mjs';

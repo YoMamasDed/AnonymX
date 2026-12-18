@@ -1,20 +1,3 @@
-/**
- * Controlli sugli SDP scambiati per WebRTC.
- *
- * Un SDP ricevuto viene da un contatto autenticato ma NON per questo fidato: è un testo
- * che il browser interpreta con un parser complesso. Prima di passarglielo si controlla
- * che chieda soltanto ciò per cui la sessione è stata aperta:
- *   - un trasferimento: un solo canale dati, niente audio né video;
- *   - una chiamata: una sola traccia audio, niente video né canale dati.
- * Così un client modificato non può farsi aprire una telecamera, né far partire flussi
- * multimediali in una sessione nata per scaricare un file.
- *
- * Il controllo sull'SDP LOCALE verifica invece la promessa di privacy: con policy "relay"
- * ogni candidato che stiamo per spedire deve essere un relay TURN. Se il browser ne
- * avesse lasciato passare uno diretto (bug, impostazioni particolari) l'indirizzo IP
- * dell'utente finirebbe all'altro capo: meglio fallire.
- */
-
 import { MAX_SDP_CHARS } from './wire.js';
 
 export type SdpPurpose = 'xfer' | 'call';
@@ -49,14 +32,12 @@ function parse(sdp: string): Parsed | string {
   return { mLines, candidates, hasFingerprint };
 }
 
-/** Tipi dei candidati (host, srflx, prflx, relay) presenti in un SDP. */
 export function candidateTypes(sdp: string): string[] {
   const p = parse(sdp);
   if (typeof p === 'string') return [];
   return p.candidates.map((c) => /\styp\s+(\w+)/.exec(c)?.[1] ?? 'unknown');
 }
 
-/** `null` se l'SDP ricevuto è accettabile per lo scopo dichiarato; altrimenti il motivo (per il log). */
 export function checkRemoteSdp(sdp: string, purpose: SdpPurpose): string | null {
   const p = parse(sdp);
   if (typeof p === 'string') return p;
@@ -72,10 +53,6 @@ export function checkRemoteSdp(sdp: string, purpose: SdpPurpose): string | null 
   return null;
 }
 
-/**
- * `null` se l'SDP che stiamo per inviare rispetta la policy. Con "relay" ogni candidato deve essere
- * `typ relay` e ce ne deve essere almeno uno; con "all" basta che ce ne sia uno.
- */
 export function checkLocalSdp(sdp: string, policy: IcePolicy): string | null {
   const p = parse(sdp);
   if (typeof p === 'string') return p;

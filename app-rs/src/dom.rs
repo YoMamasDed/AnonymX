@@ -1,10 +1,3 @@
-//! Piccolo costruttore DOM sopra web-sys.
-//!
-//! L'app non usa alcun framework: lo stato vive in `App` e ogni cambiamento
-//! ricostruisce l'albero DOM. Gli eventi sono gestiti per delega (un solo
-//! listener per tipo sul document) leggendo gli attributi `data-action` e
-//! `data-value`: così non restano closure agganciate ai nodi rimossi.
-
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlElement, Node, Window};
 
@@ -35,8 +28,6 @@ impl El {
         }
     }
 
-    /// Imposta l'attributo `class` (funziona sia su HTML sia su SVG: sugli elementi
-    /// SVG la proprietà `className` è in sola lettura e lancia un errore).
     pub fn class(self, c: &str) -> Self {
         let _ = self.el.set_attribute("class", c);
         self
@@ -54,7 +45,6 @@ impl El {
         self
     }
 
-    /// Attributo booleano: presente se `on`.
     pub fn flag(self, k: &str, on: bool) -> Self {
         if on {
             let _ = self.el.set_attribute(k, "");
@@ -66,7 +56,6 @@ impl El {
         self.attr("id", v)
     }
 
-    /// Aggiunge una dichiarazione CSS inline (solo valori costruiti dal codice, mai input utente).
     pub fn style(self, k: &str, v: &str) -> Self {
         let cur = self.el.get_attribute("style").unwrap_or_default();
         let next = format!("{cur}{k}:{v};");
@@ -74,7 +63,6 @@ impl El {
         self
     }
 
-    /// Azione gestita per delega.
     pub fn act(self, action: &str) -> Self {
         self.attr("data-action", action)
     }
@@ -120,8 +108,6 @@ impl El {
     }
 }
 
-// ───────────────────────────── Scorciatoie ─────────────────────────────
-
 pub fn div(class: &str) -> El {
     El::new("div").class(class)
 }
@@ -138,9 +124,6 @@ pub fn main_class(class: &str) -> El {
     El::new("main").class(class)
 }
 
-// ───────────────────────────── Utilità su Element ─────────────────────────────
-
-/// Legge una proprietà JS (value, checked, selectionStart…) senza dipendere dal tipo concreto.
 pub fn prop(el: &Element, name: &str) -> Option<wasm_bindgen::JsValue> {
     js_sys::Reflect::get(el, &wasm_bindgen::JsValue::from_str(name)).ok()
 }
@@ -149,7 +132,6 @@ pub fn prop_str(el: &Element, name: &str) -> String {
     prop(el, name).and_then(|v| v.as_string()).unwrap_or_default()
 }
 
-/// Porta in primo piano un elemento (se è un HtmlElement).
 pub fn focus(el: &Element) {
     if let Some(h) = el.dyn_ref::<HtmlElement>() {
         let _ = h.focus();

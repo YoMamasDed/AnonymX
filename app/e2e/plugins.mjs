@@ -1,17 +1,3 @@
-/**
- * Prova nel browser vero dei PLUGIN: app VERA (build in dist/), server di segnalazione reale,
- * Worker dei plugin con la sua CSP inviata come intestazione HTTP.
- *
- *   node e2e/plugins.mjs [cartella-schermate]
- *   VIEWPORT=390x844 node e2e/plugins.mjs
- *
- * Copre: installazione con conferma e impronta, tema, filtro in uscita (il messaggio ARRIVA già oscurato),
- * filtro in entrata (solo per mostrare), plugin che non risponde (fermato, messaggio NON inviato, nemmeno
- * al secondo tentativo: resta acceso finché l'utente non lo spegne), browser senza Worker (invio bloccato),
- * persistenza dopo uscita/rientro, cifratura a riposo in IndexedDB, rete inaccessibile dal Worker, CSP del
- * Worker, funzionamento offline dalla cache del service worker, ospiti esclusi, accessibilità (axe).
- */
-
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -51,8 +37,6 @@ async function axeCheck(page, label) {
   check(`accessibilità (axe): ${label}`, violations.length === 0, violations.map((v) => `${v.id}(${v.nodes}) ${v.targets.join(' | ')} — ${v.summary}`).join(' ;; '));
 }
 
-// ───────────── i plugin di prova ─────────────
-
 const dist = path.join(root, 'plugins', 'dist');
 const readPlugin = (name) => fs.readFileSync(path.join(dist, `${name}.axplugin`), 'utf8');
 const sha = (name) => crypto.createHash('sha256').update(Buffer.from(JSON.parse(readPlugin(name)).wasm, 'base64')).digest('hex');
@@ -71,8 +55,6 @@ async function loopPlugin() {
   const wasm = Buffer.from(m.toBinary({ log: false, write_debug_names: false }).buffer);
   return JSON.stringify({ format: 'anonymx-plugin/1', id: 'sempre-occupato', name: 'Sempre occupato', version: '1.0', author: 'prova', description: 'Non finisce mai.', kind: 'filter', hooks: ['outgoing'], wasm: wasm.toString('base64') });
 }
-
-// ───────────── azioni ─────────────
 
 const backToList = async (page) => {
   if (MOBILE) await page.getByRole('button', { name: 'Indietro' }).first().click();
@@ -104,7 +86,6 @@ const openChat = async (page) => {
 };
 const toasts = (page) => page.locator('.toast').allInnerTexts();
 
-/** Installa dal file nascosto: attende la finestra di conferma, controlla l'impronta, conferma. */
 async function installFile(page, name, { expectTitle, axe = null }) {
   await page.locator('input[type=file][aria-label="File del plugin"]').setInputFiles({ name: `${name}.axplugin`, mimeType: 'application/json', buffer: Buffer.from(readPlugin(name)) });
   const dialog = page.getByRole('dialog', { name: expectTitle });
@@ -120,8 +101,6 @@ async function sendChat(page, text) {
 
 const lastBubble = async (page) => (await page.locator('.bubble').last().innerText()).replace(/\s+/g, ' ').trim();
 
-// ───────────── la prova ─────────────
-
 const stack = await startStack();
 const browser = await launch();
 const clients = [];
@@ -133,7 +112,6 @@ try {
   await Promise.all([createAccount(alice.page, { username: 'alice', displayName: 'Alice Rossi' }), createAccount(bob.page, { username: 'bob', displayName: 'Bob Bianchi' })]);
   await befriend(alice, bob);
 
-  // ───────────── intestazioni e confinamento del Worker ─────────────
   const headers = await alice.page.evaluate(async () => {
     const r = await fetch('plugin-worker.js', { cache: 'no-store' });
     const p = await fetch('./', { cache: 'no-store' });
@@ -143,7 +121,6 @@ try {
   check('la pagina principale NON ha wasm-unsafe-eval', !/wasm-unsafe-eval/.test(headers.pageCsp ?? '') && /script-src 'self'/.test(headers.pageCsp ?? ''), headers.pageCsp ?? 'assente');
   check('il Worker è servito come JavaScript', /javascript/.test(headers.workerType ?? ''), headers.workerType ?? '');
 
-  // ───────────── schermata e installazione ─────────────
   await openPlugins(alice.page);
   check('schermata plugin: nessuno installato', (await alice.page.getByText('Nessun plugin installato').count()) === 1);
   await snap(alice.page, 'plugins-empty');
@@ -167,7 +144,6 @@ try {
   check('installato: compare in elenco, attivo', (await row.getByRole('switch', { name: 'Attivo' }).getAttribute('aria-checked')) === 'true');
   check("l'impronta breve in elenco coincide con quella mostrata", (await row.innerText()).replace(/\s+/g, '').includes(sha('oscura-numeri').slice(0, 16)));
 
-  // Tema (solo dati): installato incollando il testo
   await alice.page.getByLabel('Oppure incolla il contenuto del file').fill(readPlugin('tramonto'));
   await alice.page.getByRole('button', { name: 'Leggi e installa' }).click();
   dialog = alice.page.getByRole('dialog', { name: /Installare «.*»\?/ });
@@ -184,7 +160,6 @@ try {
   await snap(alice.page, 'plugins-installed');
   await axeCheck(alice.page, 'plugin: elenco con filtro e tema (tema Tramonto)');
 
-  // File sbagliati
   await alice.page.getByLabel('Oppure incolla il contenuto del file').fill('{"format":"anonymx-plugin/1","id":"cattivo","name":"X","version":"1","kind":"theme","permissions":["network"],"theme":{}}');
   await alice.page.getByRole('button', { name: 'Leggi e installa' }).click();
   await alice.page.getByText(/campo che AnonymX non conosce/).waitFor();
@@ -196,14 +171,12 @@ try {
   check('un file qualsiasi viene rifiutato con una frase chiara', true);
   await alice.page.getByLabel('Oppure incolla il contenuto del file').fill('');
 
-  // Prova guidata
   await alice.page.getByRole('button', { name: 'Prova', exact: true }).click();
   await alice.page.locator('[data-testid=plugin-out]').waitFor();
   const outTest = (await alice.page.locator('[data-testid=plugin-out]').innerText()).trim();
   check('«Prova»: le cifre lunghe diventano pallini, il resto resta', outTest.startsWith('Chiamami al •••••••••• SUBITO') && !/3331234567/.test(outTest), outTest);
   await snap(alice.page, 'plugins-tester');
 
-  // ───────────── cifratura a riposo ─────────────
   const dump = await alice.page.evaluate(async () => {
     const dbs = (await indexedDB.databases?.()) ?? [];
     let all = '';
@@ -235,14 +208,12 @@ try {
   const wasmBytes = [...Buffer.from(wasmB64, 'base64')];
   check('IndexedDB: né il nome né il modulo del plugin sono in chiaro', dump.length > 1000 && !dump.includes('Oscura numeri') && !dump.includes('oscura-numeri') && !dump.includes(wasmB64.slice(0, 40)) && !dump.includes(JSON.stringify(wasmBytes.slice(0, 24)).slice(1, -1)), `${dump.length} caratteri esaminati`);
 
-  // ───────────── un filtro in entrata su Bob ─────────────
   await openPlugins(bob.page);
   dialog = await installFile(bob.page, 'calma-maiuscole', { expectTitle: /Installare «.*»\?/ });
   check('filtro in entrata: la conferma dice «solo per mostrarli»', /solo per mostrarli/.test(await dialog.innerText()));
   await dialog.getByRole('button', { name: 'Installa e attiva' }).click();
   await bob.page.getByRole('group', { name: /Calma/ }).waitFor();
 
-  // ───────────── messaggi veri tra i due ─────────────
   await go(alice.page, '#/');
   await openChat(alice.page);
   await openChat(bob.page);
@@ -252,14 +223,12 @@ try {
   const bobSees = await lastBubble(bob.page);
   check('uscita: Alice vede il messaggio già oscurato', /Chiamami al •{10} grazie/.test(aliceSees), aliceSees);
   check('uscita: a Bob è ARRIVATO oscurato (il numero non è mai partito)', /Chiamami al •{10} grazie/.test(bobSees) && !/3331234567/.test(bobSees), bobSees);
-  // Il numero non è nemmeno nel database cifrato in chiaro di Alice: la bolla è quella oscurata.
   await sendChat(alice.page, 'Alle 18 al 12');
   await bob.page.locator('.bubble', { hasText: 'Alle 18' }).waitFor({ timeout: 20_000 });
   const shortSeen = await bob.page.locator('.bubble', { hasText: 'Alle 18' }).last().innerText();
   check('uscita: una cifra corta non viene toccata', /Alle 18 al 12/.test(shortSeen), shortSeen.replace(/\s+/g, ' '));
 
   await sendChat(alice.page, 'ATTENZIONE RISPONDIMI SUBITO');
-  // Il testo in arrivo resta nascosto finché il filtro non ha risposto: si aspetta che compaia già attenuato.
   await bob.page.waitForFunction(() => /attenzione rispondimi subito/.test([...document.querySelectorAll('.bubble')].at(-1)?.textContent ?? ''), null, { timeout: 20_000 });
   const calm = await lastBubble(bob.page);
   const raw = await lastBubble(alice.page);
@@ -268,7 +237,6 @@ try {
   await snap(bob.page, 'chat-bob-filtered');
   await axeCheck(bob.page, 'chat con filtro in entrata');
 
-  // Il messaggio salvato non cambia: spegnendo il filtro Bob rivede l'originale
   await openPlugins(bob.page);
   const bobRow = bob.page.getByRole('group', { name: /Calma/ });
   await bobRow.getByRole('switch', { name: 'Attivo' }).click();
@@ -279,9 +247,8 @@ try {
   await bob.page.locator('.bubble', { hasText: 'ATTENZIONE RISPONDIMI SUBITO' }).waitFor({ timeout: 10_000 });
   check('entrata: il messaggio salvato è quello ricevuto; il filtro agiva solo sulla vista', true);
 
-  // ───────────── il Worker non ha rete (verificato DENTRO il Worker) ─────────────
   await openPlugins(alice.page);
-  await alice.page.getByRole('button', { name: 'Prova', exact: true }).click(); // assicura che il Worker esista
+ await alice.page.getByRole('button', { name: 'Prova', exact: true }).click();
   await alice.page.locator('[data-testid=plugin-out]').waitFor();
   const workers = alice.page.workers().filter((w) => /plugin-worker/.test(w.url()));
   check('esiste un Worker dei plugin, creato dalla pagina', workers.length === 1, workers.map((w) => w.url()).join(','));
@@ -324,7 +291,6 @@ try {
   const reqs = stack.serverLog.join('\n');
   check('il server non ha visto testo né plugin nei suoi log', !/3331234567|ATTENZIONE|oscura-numeri/i.test(reqs));
 
-  // ───────────── plugin che non risponde ─────────────
   await openPlugins(alice.page);
   await alice.page.getByLabel('Oppure incolla il contenuto del file').fill(await loopPlugin());
   await alice.page.getByRole('button', { name: 'Leggi e installa' }).click();
@@ -345,14 +311,12 @@ try {
   check('plugin bloccato: il testo scritto resta nella casella', (await alice.page.getByLabel('Messaggio', { exact: true }).inputValue()).includes('4455667788'));
   await snap(alice.page, 'plugin-timeout');
   await axeCheck(alice.page, 'chat dopo il plugin fermato');
-  // Riprovare NON basta a farlo partire: il filtro guasto non si spegne da solo, quindi nemmeno il secondo tentativo esce in chiaro.
   await alice.page.getByRole('button', { name: 'Invia', exact: true }).click();
   await alice.page.locator('.toast', { hasText: /non è riuscito a elaborare/ }).nth(1).waitFor({ timeout: 10_000 });
   await sleep(800);
   const bubblesAfter = [await alice.page.locator('.bubble').count(), await bob.page.locator('.bubble').count()];
   check('plugin bloccato: anche al secondo tentativo nessuna bolla in più per Alice e nessun messaggio a Bob', bubblesAfter[0] === bubblesBefore && bubblesAfter[1] === bobBefore, `prima ${bubblesBefore}/${bobBefore}, dopo ${bubblesAfter}`);
 
-  // ───────────── offline: il Worker si rilegge dalla cache del service worker ─────────────
   await alice.page.waitForFunction(() => navigator.serviceWorker?.controller !== null, null, { timeout: 15_000 }).catch(() => {});
   const cached = await alice.page.evaluate(async () => (await caches.keys()).length > 0 && !!(await caches.match(new URL('plugin-worker.js', document.baseURI).href)));
   check('plugin-worker.js è nella cache offline del service worker', cached);
@@ -361,12 +325,10 @@ try {
   await alice.context.setOffline(true);
   const offlineStatus = await alice.page.evaluate(async () => (await fetch('plugin-worker.js')).status).catch((e) => `errore ${e}`);
   check('offline: il file del Worker si legge comunque (dalla cache)', offlineStatus === 200, String(offlineStatus));
-  // La «Prova» passa dai filtri accesi, compreso quello che non finisce mai: fallisce con una frase chiara e il Worker viene fermato.
   await alice.page.getByRole('button', { name: 'Prova', exact: true }).click();
   await alice.page.locator('[data-testid=plugin-out]').waitFor({ timeout: 10_000 });
   const failedOut = (await alice.page.locator('[data-testid=plugin-out]').innerText()).trim();
   check('la prova mostra il guasto invece di un testo «pulito»', /^✗ .*non è stato inviato/.test(failedOut), failedOut);
-  // Lo spegne l'utente, di proposito. Il Worker ora è fermo: il successivo si crea a rete spenta, dalla cache.
   await loopRow.getByRole('switch', { name: 'Attivo' }).click();
   await alice.page.waitForFunction(() => [...document.querySelectorAll('[role=group][aria-label="Sempre occupato"] [role=switch]')].every((el) => el.getAttribute('aria-checked') === 'false'));
   await alice.page.getByRole('button', { name: 'Prova', exact: true }).click();
@@ -379,7 +341,6 @@ try {
   await bob.page.locator('.bubble', { hasText: 'dopo averlo spento' }).waitFor({ timeout: 30_000 });
   check('dopo averlo spento di proposito si può inviare: il filtro buono continua a lavorare', /dopo averlo spento •{10}/.test(await lastBubble(bob.page)), await lastBubble(bob.page));
 
-  // ───────────── uscita e rientro ─────────────
   await go(alice.page, '#/settings');
   await alice.page.getByRole('button', { name: 'Blocca ed esci' }).click();
   await alice.page.getByRole('radio', { name: 'Accedi' }).waitFor({ timeout: 15_000 });
@@ -396,7 +357,6 @@ try {
   await bob.page.locator('.bubble', { hasText: 'dopo il rientro' }).waitFor({ timeout: 30_000 });
   check('dopo il rientro il filtro lavora ancora', /ancora •{10} dopo il rientro/.test(await lastBubble(bob.page)), await lastBubble(bob.page));
 
-  // Rimozione
   await openPlugins(alice.page);
   await alice.page.getByRole('group', { name: 'Sempre occupato' }).getByRole('button', { name: 'Rimuovi' }).click();
   dialog = alice.page.getByRole('dialog', { name: /Rimuovere «Sempre occupato»\?/ });
@@ -406,7 +366,6 @@ try {
   await alice.page.getByRole('group', { name: 'Sempre occupato' }).waitFor({ state: 'detached' });
   check('rimozione: il plugin sparisce', true);
 
-  // ───────────── browser che non può eseguire i Worker: l'invio si ferma, non passa in chiaro ─────────────
   await alice.context.addInitScript(() => {
     // eslint-disable-next-line no-undef
     delete window.Worker;
@@ -444,7 +403,6 @@ try {
   await bob.page.locator('.bubble', { hasText: 'senza filtro, di proposito' }).waitFor({ timeout: 30_000 });
   check("dopo averlo spento di proposito il messaggio parte com'è scritto", /5566778899/.test(await lastBubble(bob.page)), await lastBubble(bob.page));
 
-  // ───────────── ospiti ─────────────
   const guest = await newClient(browser, stack.url, { name: 'guest', ...opts });
   clients.push(guest);
   await enterGuest(guest.page);
@@ -456,9 +414,7 @@ try {
   const guestWorker = guest.page.workers().filter((w) => /plugin-worker/.test(w.url()));
   check("ospite: nessun Worker dei plugin viene nemmeno creato", guestWorker.length === 0);
 
-  // ───────────── errori nella console ─────────────
   for (const c of clients) {
-    // Le richieste che le SONDE della prova fanno dal Worker (e che la sua CSP blocca) sono attese; qualunque altra no.
     const probe = new Set([stack.url, `${stack.url}x`, 'http://127.0.0.1:9/']);
     const expected = (p) => {
       const m = /^requestfailed: (\S+) csp$/.exec(p);

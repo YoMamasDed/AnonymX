@@ -1,25 +1,3 @@
-/**
- * Ciclo di vita del signaling server su Cloudflare Workers: port di
- * ../signaling-server/src/server.ts.
- *
- * Differenze di trasporto (la logica di sicurezza è la stessa, riga per riga):
- *  - al posto di `ws` c'è la WebSocketPair dei Durable Objects (`Conn` astrae
- *    send/close, così il nucleo resta testabile senza runtime Workers);
- *  - `node:crypto` è sostituito dalla Web Crypto API (`crypto-web.ts`), quindi
- *    le operazioni crittografiche sono asincrone e i messaggi di una connessione
- *    vengono serializzati da una coda (`enqueue`) per avere lo stesso ordine
- *    di eventi del server Node;
- *  - l'indirizzo del client arriva dall'header `CF-Connecting-IP` (impostato da
- *    Cloudflare, non falsificabile dall'esterno), l'Origin è già stato filtrato
- *    dal Worker prima di inoltrare la richiesta al Durable Object;
- *  - `bufferedAmount` non esiste nella API WebSocket dei Worker: il taglio dei
- *    client che non leggono (`maxBufferedBytes`) non è replicabile qui.
- *
- * Tutto lo stato (sessioni, registro, rate limit) vive SOLO nella memoria del
- * Durable Object: nessuna scrittura su storage, nessun dump, nessun log di
- * identificatori (la redazione è quella di logger.ts).
- */
-
 import type { Logger } from '../../signaling-server/src/logger.js';
 import { KeyedLimiter, SessionLimiter } from '../../signaling-server/src/ratelimit.js';
 import { SessionRegistry, type SessionHandle } from '../../signaling-server/src/registry.js';
@@ -53,7 +31,6 @@ import {
 } from './crypto-web.js';
 import { networkOrigin } from './origin.js';
 
-/** Astrazione minima su una WebSocket lato server (Workers oppure finto nei test). */
 export interface Conn {
   readonly open: boolean;
   send(data: string): void;
@@ -67,7 +44,6 @@ interface Session {
   readonly conn: Conn;
   readonly challenge: Uint8Array<ArrayBuffer>;
   readonly challengeExpiresAt: number;
-  /** HMAC dell'origine di rete. Usata solo per i limiti pre-auth e il tetto di connessioni. */
   readonly originKey: string;
   state: SessionState;
   fingerprint: string | null;
@@ -75,12 +51,9 @@ interface Session {
   acceptsGuests: boolean;
   limiter: SessionLimiter | null;
   lastSeenMs: number;
-  /** Frame ricevuti prima dell'autenticazione (tetto: `maxPreAuthFrames`). */
   preAuthFrames: number;
-  /** Limite di PING: un client onesto ne manda uno ogni ~25 s. */
   pingLimiter: SessionLimiter;
   authTimer: ReturnType<typeof setTimeout> | null;
-  /** True finché questa sessione è conteggiata in `originConnections`. */
   counted: boolean;
 }
 
@@ -94,21 +67,14 @@ export class SignalingRoom {
   private readonly log: Logger;
   private readonly registry = new SessionRegistry();
   private readonly authLimiter: KeyedLimiter;
-  /** Verifiche di AUTH totali, per tutte le origini insieme. */
   private readonly globalAuthLimiter: SessionLimiter;
   private readonly sessions = new Set<Session>();
   private readonly originConnections = new Map<string, number>();
 
-  /**
-   * Sale casuale per pseudonimizzare l'origine di rete. Rigenerata a ogni
-   * istanza del Durable Object (cioè a ogni riavvio): due esecuzioni non
-   * producono la stessa chiave per lo stesso indirizzo.
-   */
   private originSalt: Uint8Array<ArrayBuffer> | null = null;
 
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
-  /** Coda unica: i messaggi vengono trattati uno alla volta, come nel server Node. */
   private chain: Promise<void> = Promise.resolve();
 
   constructor(options: SignalingRoomOptions) {
@@ -123,8 +89,6 @@ export class SignalingRoom {
       refillPerSec: this.config.authGlobalRefillPerSec,
     });
   }
-
-  // ───────────────────────────────── Avvio e arresto ────────────────────────────
 
   start(): void {
     this.heartbeatTimer = setInterval(() => this.sweepHeartbeats(), this.config.heartbeatIntervalSec * 1000);
@@ -148,22 +112,14 @@ export class SignalingRoom {
     await this.chain;
   }
 
-  /** Solo per metriche aggregate e per i test. Non espone alcun identificativo. */
   get activeSessions(): number {
     return this.registry.activeSessions;
   }
 
-  /** Numero di connessioni aperte (autenticate o no). */
   get openConnections(): number {
     return this.sessions.size;
   }
 
-  // ─────────────────────────────── Connessioni (Workers) ───────────────────────────────
-
-  /**
-   * Accetta un upgrade WebSocket (entry del Durable Object). Ritorna la risposta
-   * 101 con il lato client; il lato server resta in carico alla stanza.
-   */
   handleUpgrade(request: Request): Response {
     if (!isWebSocketUpgrade(request)) {
       return upgradeRequired();
@@ -179,8 +135,6 @@ export class SignalingRoom {
     const early: Array<string | ArrayBuffer> = [];
     let deliver: ((data: string | ArrayBuffer) => void) | null = null;
 
-    // I listener vanno agganciati SUBITO, prima dell'await che calcola l'hash
-    // dell'origine: i frame che arrivano nel frattempo restano in `early`.
     server.addEventListener('message', (event) => {
       const data = (event as MessageEvent).data as string | ArrayBuffer;
       if (deliver !== null) deliver(data);
@@ -212,19 +166,16 @@ export class SignalingRoom {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Apre una sessione su una connessione già accettata. Null se oltre i tetti. */
   private async createSession(conn: Conn, remoteAddress: string, now: number): Promise<Session | null> {
     if (this.originSalt === null) this.originSalt = randomBytes(32);
     const originKey = await hmacSha256B64url(this.originSalt, utf8(networkOrigin(remoteAddress)));
 
-    // Tetto GLOBALE: nessuna origine porta la stanza oltre questo limite.
     if (this.sessions.size >= this.config.maxConnections) {
       this.log.debug('connessione oltre il tetto globale');
       conn.close(1013, 'try again later');
       return null;
     }
 
-    // Tetto di connessioni simultanee per origine.
     const open = this.originConnections.get(originKey) ?? 0;
     if (open >= this.config.maxConnectionsPerOrigin) {
       this.log.debug('connessione oltre il tetto per origine');
@@ -253,7 +204,6 @@ export class SignalingRoom {
 
     this.sessions.add(session);
 
-    // Chi non si autentica entro la finestra del challenge viene chiuso.
     session.authTimer = setTimeout(() => {
       if (session.state === 'awaiting-auth') this.closeSession(session, 'IDLE_TIMEOUT');
     }, this.config.challengeTtlSec * 1000);
@@ -269,13 +219,11 @@ export class SignalingRoom {
     return session;
   }
 
-  /** Un frame dal socket. I frame binari sono una violazione di protocollo. */
   private onSocketData(session: Session, data: string | ArrayBuffer): void {
     if (typeof data !== 'string') {
       this.protocolViolation(session, 'frame binario');
       return;
     }
-    // Tetto sul frame in byte (il runtime dei Worker non ha `maxPayload` sull'upgrade).
     if (byteLength(data) > this.config.maxFrameBytes) {
       this.protocolViolation(session, 'frame oltre il limite');
       return;
@@ -283,9 +231,6 @@ export class SignalingRoom {
     this.onMessage(session, data);
   }
 
-  // ────────────────────────────── Gestione messaggi ─────────────────────────────
-
-  /** Serializza un compito sulla coda della stanza. */
   private enqueue(task: () => void | Promise<void>): void {
     this.chain = this.chain.then(task).catch((err: unknown) => {
       this.log.error('errore interno', { message: err instanceof Error ? err.message : String(err) });
@@ -296,7 +241,6 @@ export class SignalingRoom {
     if (session.state === 'closing') return;
     session.lastSeenMs = Date.now();
 
-    // Prima dell'autenticazione si ammettono pochissimi frame (AUTH, al più qualche PING).
     if (session.state === 'awaiting-auth' && ++session.preAuthFrames > this.config.maxPreAuthFrames) {
       this.protocolViolation(session, "troppi frame prima dell'autenticazione");
       return;
@@ -316,7 +260,6 @@ export class SignalingRoom {
         this.handleRelay(session, parsed.frame);
         return;
       case 'PING':
-        // Anche il PING è misurato: non deve poter tenere in vita una connessione per sempre.
         if (!session.pingLimiter.allow()) {
           this.protocolViolation(session, 'PING troppo frequenti');
           return;
@@ -343,7 +286,6 @@ export class SignalingRoom {
       return;
     }
 
-    // Limite globale prima di qualunque lavoro crittografico.
     if (!this.globalAuthLimiter.allow(now)) {
       this.sendAuthError(session, 'RATE_LIMITED');
       this.closeSession(session, 'PROTOCOL_ERROR');
@@ -356,15 +298,12 @@ export class SignalingRoom {
       return;
     }
 
-    // Controllo dell'audience PRIMA della verifica della firma: è economico e
-    // dà all'operatore un errore diagnosticabile quando l'URL pubblico è sbagliato.
     if (frame.aud !== this.config.audience) {
       this.sendAuthError(session, 'BAD_AUDIENCE');
       this.closeSession(session, 'PROTOCOL_ERROR');
       return;
     }
 
-    // I frame sono già stati validati da parseClientFrame (base64url, 43/86 caratteri).
     const publicKeyRaw = fromB64url(frame.pub);
     const signature = fromB64url(frame.sig);
     if (publicKeyRaw === null || signature === null || publicKeyRaw.length !== 32 || signature.length !== 64) {
@@ -373,7 +312,6 @@ export class SignalingRoom {
       return;
     }
 
-    // Il fingerprint dichiarato deve derivare dalla chiave dichiarata.
     const expectedFingerprint = await fingerprintOf(publicKeyRaw);
     if (expectedFingerprint !== frame.fp) {
       this.sendAuthError(session, 'BAD_FINGERPRINT');
@@ -411,7 +349,6 @@ export class SignalingRoom {
 
     this.registry.register(this.toHandle(session));
 
-    // Log volutamente privo di identificatori.
     this.log.info('sessione autenticata', {
       kind: frame.kind,
       active: this.registry.activeSessions,
@@ -429,7 +366,6 @@ export class SignalingRoom {
       this.protocolViolation(session, "TURN prima dell'autenticazione");
       return;
     }
-    // Stesso tetto dei RELAY: una richiesta TURN costa un gettone.
     if (session.limiter !== null && !session.limiter.allow()) return;
     this.send(session, { t: 'TURN_OK', turn: await this.issueTurn() });
   }
@@ -446,15 +382,11 @@ export class SignalingRoom {
       return;
     }
 
-    // Instradamento verso sé stessi: la busta si scarta senza risposta.
     if (frame.to === session.fingerprint) return;
 
-    // L'esito della consegna NON viene comunicato: si consegna se possibile,
-    // altrimenti si scarta in silenzio (nessun oracolo di presenza).
     this.registry.route(frame.to, session.kind, frame.payload);
   }
 
-  /** Credenziali TURN per questa sessione (anche per i guest: vedi server.ts). */
   private async issueTurn(): Promise<TurnCredentials | null> {
     if (this.config.turnSecret === null) return null;
     const { username, credential, ttl } = await makeTurnCredentials({
@@ -464,8 +396,6 @@ export class SignalingRoom {
     return { uris: this.config.turnUris, username, credential, ttl };
   }
 
-  // ────────────────────────────────── Utilità ──────────────────────────────────
-
   private toHandle(session: Session): SessionHandle {
     return {
       sessionId: session.id,
@@ -474,8 +404,6 @@ export class SignalingRoom {
       acceptsGuests: session.acceptsGuests,
       deliver: (payload: string) => {
         if (!session.conn.open || session.state === 'closing') return false;
-        // Nota: su Workers non esiste `bufferedAmount`; la protezione dai client
-        // che non leggono resta affidata al runtime (vedi intestazione del file).
         this.send(session, { t: 'DELIVER', payload });
         return true;
       },
@@ -488,7 +416,6 @@ export class SignalingRoom {
     try {
       session.conn.send(encodeFrame(frame));
     } catch {
-      // Socket chiuso nel frattempo: la pulizia arriva dall'evento di chiusura.
     }
   }
 
@@ -512,7 +439,6 @@ export class SignalingRoom {
     try {
       session.conn.close(1000, reason);
     } catch {
-      // niente: il socket è già andato
     }
     this.cleanupSession(session);
   }
@@ -531,7 +457,6 @@ export class SignalingRoom {
       if (remaining <= 0) this.originConnections.delete(session.originKey);
       else this.originConnections.set(session.originKey, remaining);
     }
-    // Azzeramento esplicito del challenge (riduce la finestra di esposizione in memoria).
     session.challenge.fill(0);
     this.sessions.delete(session);
   }
@@ -547,11 +472,10 @@ export class SignalingRoom {
   }
 }
 
-/** Adatta una WebSocket dei Workers all'interfaccia `Conn`. */
 export function connOf(ws: WebSocket): Conn {
   return {
     get open(): boolean {
-      return ws.readyState === 1; // WebSocket.OPEN
+ return ws.readyState === 1;
     },
     send(data: string): void {
       ws.send(data);
@@ -563,7 +487,6 @@ export function connOf(ws: WebSocket): Conn {
         try {
           ws.close();
         } catch {
-          // già chiusa
         }
       }
     },

@@ -1,5 +1,3 @@
-/** Azioni ad alto livello sull'interfaccia, usate dalle prove nel browser. */
-
 export const PASSWORD = 'una frase lunga e unica 2026';
 
 export async function acceptDisclaimer(page) {

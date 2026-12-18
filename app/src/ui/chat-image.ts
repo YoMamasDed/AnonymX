@@ -1,11 +1,3 @@
-/**
- * Prepara una foto da mandare in chat: ridimensiona (lato massimo 1600 px) e ricodifica da zero.
- *
- * Passare dal canvas ha un effetto utile per la privacy: la foto viene ricodificata, quindi si
- * perdono tutti i metadati (posizione GPS, data e ora, modello del telefono, miniature incorporate).
- * Chi vuole mandare l'originale lo invia come «File» (richiede il livello Amico Fidato).
- */
-
 import { UserError } from '../domain/engine';
 import { MEDIA_LIMITS } from '../domain/types';
 
@@ -42,7 +34,6 @@ export async function prepareChatImage(file: File): Promise<PreparedChatImage> {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new UserError('Elaborazione delle immagini non disponibile.');
-      // Il JPEG non ha trasparenza: lo sfondo diventerebbe nero.
       if (type === 'image/jpeg') {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
@@ -51,7 +42,6 @@ export async function prepareChatImage(file: File): Promise<PreparedChatImage> {
       ctx.drawImage(bitmap, 0, 0, w, h);
       for (const quality of [0.84, 0.7, 0.55]) {
         const blob = await toBlob(canvas, type, quality);
-        // Se il browser non sa codificare quel formato restituisce un PNG: si passa al successivo.
         if (!blob || blob.type !== type) break;
         if (blob.size <= MEDIA_LIMITS.imageBytes) return { blob, mime: type, w, h };
       }

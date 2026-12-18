@@ -1,8 +1,3 @@
-/**
- * Utilità di test: un client AnonymX minimo, sufficiente a esercitare
- * l'intero protocollo di signaling.
- */
-
 import { generateKeyPairSync, sign as cryptoSign, type KeyObject } from 'node:crypto';
 import { WebSocket } from 'ws';
 
@@ -12,15 +7,6 @@ import { createLogger, type Logger } from '../src/logger.js';
 import { normalizeAudience, type AccountKind, type AuthFrame, type ServerFrame } from '../src/protocol.js';
 import { SignalingServer } from '../src/server.js';
 
-/**
- * Config di test: porta effimera, ritardi ridotti.
- *
- * Il rate limit sull'autenticazione e il tetto di connessioni sono alzati di
- * proposito: tutti i client di test provengono da 127.0.0.1 e condividono lo
- * stesso bucket per origine. Con i valori di produzione una suite un po' densa
- * lo esaurirebbe e i test fallirebbero per un motivo che non c'entra con ciò
- * che verificano. I test dedicati ai limiti li riabbassano.
- */
 export function testConfig(overrides: Partial<Record<string, string>> = {}): Config {
   return loadConfig({
     ANONYMX_PORT: '0',
@@ -32,7 +18,6 @@ export function testConfig(overrides: Partial<Record<string, string>> = {}): Con
   } as NodeJS.ProcessEnv);
 }
 
-/** Logger silenzioso che raccoglie le righe, per poterle ispezionare nei test. */
 export function collectingLogger(): { logger: Logger; lines: string[] } {
   const lines: string[] = [];
   const logger = createLogger({
@@ -59,7 +44,6 @@ export async function startServer(
   return { server, port, lines, stop: () => server.stop() };
 }
 
-/** Identità Ed25519 di test. */
 export class TestIdentity {
   readonly publicKeyRaw: Buffer;
   readonly fingerprint: string;
@@ -86,20 +70,11 @@ export interface ConnectOptions {
 export interface AuthOptions {
   kind?: AccountKind;
   acceptsGuests?: boolean;
-  /** Audience firmata e dichiarata. Default: quella del server a cui ci si è collegati. */
   aud?: string;
 }
 
-/**
- * Client di test.
- *
- * Accumula i frame ricevuti e permette di attenderne uno per tipo. Volutamente
- * semplice: se un test diventa difficile da scrivere con questo client, di
- * solito è il protocollo a essere troppo complicato.
- */
 export class TestClient {
   readonly identity: TestIdentity;
-  /** Audience che un client onesto ricaverebbe dall'URL a cui si è collegato. */
   audience = '';
   closeCode: number | null = null;
   private ws: WebSocket | null = null;
@@ -147,7 +122,6 @@ export class TestClient {
     });
   }
 
-  /** Attende il primo frame del tipo dato, o fallisce dopo `timeoutMs`. */
   waitFor<T extends ServerFrame['t']>(
     type: T,
     timeoutMs = 2000,
@@ -174,12 +148,10 @@ export class TestClient {
     });
   }
 
-  /** Dimentica i frame già ricevuti, così che un waitFor successivo attenda davvero. */
   clearReceived(): void {
     this.received.length = 0;
   }
 
-  /** Risolve con il codice di chiusura WebSocket (subito, se il socket è già chiuso). */
   waitForClose(timeoutMs = 3000): Promise<number> {
     if (this.closeCode !== null) return Promise.resolve(this.closeCode);
     return new Promise((resolve, reject) => {
@@ -195,7 +167,6 @@ export class TestClient {
     return this.received;
   }
 
-  /** Smette di leggere dal socket (come un client bloccato o malevolo): i dati si accumulano dall'altra parte. */
   pauseReading(): void {
     this.ws?.pause();
   }
@@ -204,7 +175,6 @@ export class TestClient {
     this.ws?.send(typeof frame === 'string' ? frame : JSON.stringify(frame));
   }
 
-  /** Costruisce un frame AUTH firmato per il challenge dato. */
   makeAuthFrame(challengeB64: string, options: AuthOptions = {}): AuthFrame {
     const kind = options.kind ?? 'standard';
     const acceptsGuests = options.acceptsGuests ?? true;
@@ -227,7 +197,6 @@ export class TestClient {
     };
   }
 
-  /** Esegue l'handshake completo: attende HELLO, firma il challenge, invia AUTH. */
   async authenticate(options: AuthOptions = {}): Promise<void> {
     const hello = await this.waitFor('HELLO');
     this.send(this.makeAuthFrame(hello.challenge, options));

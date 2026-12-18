@@ -1,11 +1,3 @@
-/**
- * Servizio Gruppi & Spazi E2EE.
- *
- * Gestisce stato persistito nel Vault (`groups` e `gm:<groupId>`) e applica
- * tutte le regole di permesso sia in uscita che in ricezione. Il trasporto
- * resta affidato a `Messenger` tramite fan-out sulle sessioni Signal pairwise.
- */
-
 import type { Storage, VaultOp } from '../core/storage.js';
 import { UserError } from './errors.js';
 import {
@@ -119,7 +111,6 @@ function buildSyncPacket(g: Group): GroupPacket {
 
 export class GroupService {
   private readonly groups = new Map<string, Group>();
-  /** Ultimo invio per (groupId:channelId:authorId) per far rispettare lo slowmode. */
   private readonly lastPostAt = new Map<string, number>();
 
   constructor(private readonly host: GroupServiceHost) {}
@@ -219,8 +210,6 @@ export class GroupService {
     this.host.onMessagesChanged(g.id);
     return full;
   }
-
-  // ───────────── Creazione e amministrazione ─────────────
 
   async createGroup(input: CreateGroupInput): Promise<Group> {
     this.ensureNotGuest();
@@ -384,7 +373,6 @@ export class GroupService {
       },
       { countUnread: false },
     );
-    // Inviamo lo sync anche a chi è stato rimosso, così il suo client vede di non essere più in elenco.
     await this.host.fanout(recipientsBefore, buildSyncPacket(g));
   }
 
@@ -482,8 +470,6 @@ export class GroupService {
     await this.saveGroup(g);
     await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
   }
-
-  // ───────────── Messaggi, sondaggi, reazioni, pin ─────────────
 
   async sendMessage(groupId: string, channelId: string, rawText: string, replyToId?: string): Promise<GroupMessage> {
     const g = structuredClone(this.requireGroup(groupId));
@@ -778,8 +764,6 @@ export class GroupService {
     this.host.onMessagesChanged(groupId);
   }
 
-  // ───────────── Ricezione pacchetti E2EE ─────────────
-
   async onPacket(senderId: string, pkt: GroupPacket): Promise<void> {
     if (this.host.selfKind === 'guest') return;
     const senderContact = this.host.getContact(senderId);
@@ -801,7 +785,6 @@ export class GroupService {
         const ch = g.channels.find((c) => c.id === pkt.cid);
         if (!ch) return;
         if (!canPostInChannel(sender.role, ch)) return;
-        // Deduplica per id messaggio.
         const existing = await this.findMessageById(g.id, pkt.id);
         if (existing) return;
         const poll: GroupPoll | undefined =
@@ -963,7 +946,6 @@ export class GroupService {
     const includesMe = pkt.members.some((m) => m.id === this.host.selfId);
 
     if (!existing) {
-      // Nuovo gruppo: accettiamo solo se ci siamo dentro e il mittente è owner o admin.
       if (!includesMe) return;
       const senderEntry = pkt.members.find((m) => m.id === senderId);
       if (!senderEntry || !canManageGroup(senderEntry.role)) return;
@@ -1010,7 +992,6 @@ export class GroupService {
       return;
     }
 
-    // Aggiornamento di un gruppo esistente: verifica rev e permessi del mittente nel gruppo attuale.
     if (pkt.rev <= existing.rev) return;
     const senderNow = existing.members.find((m) => m.id === senderId);
     if (!senderNow || !canManageGroup(senderNow.role)) return;
