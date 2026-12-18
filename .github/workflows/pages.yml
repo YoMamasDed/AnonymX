@@ -49,6 +49,10 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
+      # I test di integrazione dell'app avviano il server di segnalazione vero da signaling-server/dist.
+      - name: Compila il server di segnalazione
+        working-directory: signaling-server
+        run: npm ci && npm run build
       - run: npm test
 
   build:
