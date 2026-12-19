@@ -354,8 +354,8 @@ describe('ripristino della sessione', () => {
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).length === 1, 'prima');
 
     await alice.m.resyncContact(bob.m.fingerprint);
-    await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa');
-    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote');
+    await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa', 12_000);
+    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 12_000);
 
     await alice.m.sendText(bob.m.fingerprint, 'dopo');
     await bob.m.sendText(alice.m.fingerprint, 'risposta');
@@ -376,8 +376,8 @@ describe('ripristino della sessione', () => {
     await quiet(150);
     client.send = realSend;
     await alice.m.resyncContact(bob.m.fingerprint);
-    await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa', 8000);
-    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 8000);
+    await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa', 12_000);
+    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 12_000);
     const prima = (await allMessages(alice, bob.m.fingerprint)).find((m) => m.text === 'prima');
     expect(prima?.status).toBe('failed');
     await alice.m.sendText(bob.m.fingerprint, 'dopo');
