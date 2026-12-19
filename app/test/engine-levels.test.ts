@@ -16,6 +16,7 @@ import {
   forgeSend,
   internals,
   makePeer,
+  outboxDump,
   quiet,
   rawClient,
   restartPeer,
@@ -355,7 +356,12 @@ describe('ripristino della sessione', () => {
 
     await alice.m.resyncContact(bob.m.fingerprint);
     await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa', 12_000);
-    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 12_000);
+    try {
+      await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 12_000);
+    } catch (err) {
+      console.error('DEBUG_OUTBOX alice=' + JSON.stringify(outboxDump(alice)) + ' bob=' + JSON.stringify(outboxDump(bob)));
+      throw err;
+    }
 
     await alice.m.sendText(bob.m.fingerprint, 'dopo');
     await bob.m.sendText(alice.m.fingerprint, 'risposta');
