@@ -164,22 +164,6 @@ export function internals(m: Messenger) {
     queueApp(contactId: string, app: AppMessage, options: { type: 'msg' | 'ctrl' | 'sig'; ttlMs?: number }): Promise<{ mid: string }>;
     requestFlush(force: boolean, only?: string): void;
     client: { send(to: string, payload: Uint8Array, cid?: string): boolean } | null;
-    outbox: Map<string, { mid: string; type: string; to: string; attempts: number; ref?: string | number; nextAt: number; expiresAt: number }>;
-    pendingAcks: Map<string, Set<string>>;
-    pendingRcpts: Map<string, Set<string>>;
-    seenCache: Map<string, string[]>;
-    decryptFailures: Map<string, number>;
-  };
-}
-
-export function outboxDump(peer: Peer): unknown {
-  const m = internals(peer.m);
-  return {
-    outbox: [...m.outbox.values()].map((i) => ({ t: i.type, mid: i.mid, to: i.to.slice(0, 6), ref: i.ref, a: i.attempts, nextIn: i.nextAt - Date.now(), expIn: i.expiresAt - Date.now() })),
-    pendingAcks: [...m.pendingAcks.entries()].map(([k, v]) => [k.slice(0, 6), v.size]),
-    pendingRcpts: [...m.pendingRcpts.entries()].map(([k, v]) => [k.slice(0, 6), v.size]),
-    seen: [...m.seenCache.entries()].map(([k, v]) => [k.slice(0, 6), v.slice(-4)]),
-    decryptFailures: [...m.decryptFailures.entries()],
   };
 }
 
