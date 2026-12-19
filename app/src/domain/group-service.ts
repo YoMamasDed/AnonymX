@@ -1,9 +1,11 @@
+import { b64, fromB64 } from '../core/bytes.js';
 import type { Storage, VaultOp } from '../core/storage.js';
 import { UserError } from './errors.js';
 import {
   GROUP_COLORS,
   GROUP_ICONS,
   GROUP_LIMITS,
+  GROUP_PIC_MIMES,
   canManageGroup,
   canModerate,
   canPostInChannel,
@@ -16,11 +18,13 @@ import {
   type GroupMember,
   type GroupMessage,
   type GroupPacket,
+  type GroupPicMime,
   type GroupPoll,
   type GroupReplyRef,
   type GroupRole,
   type WireGroupChannel,
   type WireGroupMember,
+  sniffPicMime,
 } from './groups.js';
 import { cleanText } from './sanitize.js';
 import { groupMsgTable, pad10 } from './tables.js';
@@ -40,13 +44,43 @@ export interface GroupServiceHost {
   onNotice: (level: 'info' | 'warn', text: string) => void;
 }
 
+export interface GroupPicture {
+  mime: string;
+  data: Uint8Array;
+}
+
 export interface CreateGroupInput {
   name: string;
   description?: string;
   icon?: string;
   color?: string;
+  pic?: GroupPicture | null;
   memberIds: string[];
   initialChannels?: Array<{ name: string; topic?: string; kind?: GroupChannelKind }>;
+}
+
+function cleanPicture(pic: GroupPicture): { mime: GroupPicMime; data: Uint8Array } {
+  const real = sniffPicMime(pic.data);
+  if (!real || real !== pic.mime || !(GROUP_PIC_MIMES as readonly string[]).includes(pic.mime)) {
+    throw new UserError("Formato immagine non supportato per l'icona (usa JPEG, PNG o WebP).");
+  }
+  if (pic.data.length > GROUP_LIMITS.maxPicBytes) {
+    throw new UserError(`Icona troppo grande (massimo ${GROUP_LIMITS.maxPicBytes / 1024} KB).`);
+  }
+  return { mime: real, data: new Uint8Array(pic.data) };
+}
+
+function decodePicture(data: string, mime: string): { mime: GroupPicMime; data: Uint8Array } | null {
+  if (!(GROUP_PIC_MIMES as readonly string[]).includes(mime)) return null;
+  let bytes: Uint8Array;
+  try {
+    bytes = fromB64(data);
+  } catch {
+    return null;
+  }
+  if (bytes.length === 0 || bytes.length > GROUP_LIMITS.maxPicBytes) return null;
+  if (sniffPicMime(bytes) !== mime) return null;
+  return { mime: mime as GroupPicMime, data: bytes };
 }
 
 export interface CreateChannelInput {
@@ -93,7 +127,7 @@ function toWireChannels(channels: GroupChannel[]): WireGroupChannel[] {
   }));
 }
 
-function buildSyncPacket(g: Group): GroupPacket {
+function syncBase(g: Group): Extract<GroupPacket, { op: 'sync' }> {
   return {
     op: 'sync',
     gid: g.id,
@@ -185,6 +219,15 @@ export class GroupService {
     this.host.onGroupsChanged();
   }
 
+  private async syncPacket(g: Group): Promise<GroupPacket> {
+    const base = syncBase(g);
+    if (g.hasPic) {
+      const row = await this.host.storage.get<{ mime: GroupPicMime; data: Uint8Array }>('group-img', g.id);
+      if (row && row.data.length > 0) return { ...base, pic: b64(row.data), picMime: row.mime };
+    }
+    return { ...base, clearPic: true };
+  }
+
   private async findMessageById(groupId: string, msgId: string): Promise<GroupMessage | undefined> {
     const rows = await this.host.storage.list<GroupMessage>(groupMsgTable(groupId));
     return rows.find((m) => m.id === msgId);
@@ -218,6 +261,7 @@ export class GroupService {
     const description = cleanText(input.description ?? '', GROUP_LIMITS.maxDescChars);
     const icon = (input.icon ?? '').trim().slice(0, 8) || GROUP_ICONS[0];
     const color = /^#[0-9a-fA-F]{6}$/.test(input.color ?? '') ? input.color! : GROUP_COLORS[0];
+    const pic = input.pic ? cleanPicture(input.pic) : null;
     const now = this.host.now();
 
     const members: GroupMember[] = [
@@ -260,6 +304,7 @@ export class GroupService {
       description,
       icon,
       color,
+      hasPic: pic !== null,
       createdAt: now,
       rev: 1,
       members,
@@ -285,15 +330,16 @@ export class GroupService {
     };
     group.nextSeq = 2;
 
-    await this.saveGroup(group, [{ table: groupMsgTable(group.id), id: pad10(1), value: sysMsg }]);
+    const picOp: VaultOp[] = pic ? [{ table: 'group-img', id: group.id, value: { mime: pic.mime, data: pic.data } }] : [];
+    await this.saveGroup(group, [{ table: groupMsgTable(group.id), id: pad10(1), value: sysMsg }, ...picOp]);
     this.host.onMessagesChanged(group.id);
-    await this.host.fanout(this.otherMemberIds(group), buildSyncPacket(group));
+    await this.host.fanout(this.otherMemberIds(group), await this.syncPacket(group));
     return structuredClone(group);
   }
 
   async updateGroup(
     groupId: string,
-    patch: { name?: string; description?: string; icon?: string; color?: string },
+    patch: { name?: string; description?: string; icon?: string; color?: string; pic?: GroupPicture | null },
   ): Promise<void> {
     const g = structuredClone(this.requireGroup(groupId));
     const me = this.myMember(g);
@@ -306,9 +352,20 @@ export class GroupService {
     if (patch.description !== undefined) g.description = cleanText(patch.description, GROUP_LIMITS.maxDescChars);
     if (patch.icon !== undefined && patch.icon.trim()) g.icon = patch.icon.trim().slice(0, 8);
     if (patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color)) g.color = patch.color;
+    const extra: VaultOp[] = [];
+    if (patch.pic !== undefined) {
+      if (patch.pic === null) {
+        g.hasPic = false;
+        extra.push({ table: 'group-img', id: g.id, delete: true });
+      } else {
+        const pic = cleanPicture(patch.pic);
+        g.hasPic = true;
+        extra.push({ table: 'group-img', id: g.id, value: { mime: pic.mime, data: pic.data } });
+      }
+    }
     g.rev += 1;
-    await this.saveGroup(g);
-    await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
+    await this.saveGroup(g, extra);
+    await this.host.fanout(this.otherMemberIds(g), await this.syncPacket(g));
   }
 
   async addMember(groupId: string, contactId: string): Promise<void> {
@@ -341,7 +398,7 @@ export class GroupService {
       },
       { countUnread: false },
     );
-    await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
+    await this.host.fanout(this.otherMemberIds(g), await this.syncPacket(g));
   }
 
   async removeMember(groupId: string, memberId: string): Promise<void> {
@@ -373,7 +430,7 @@ export class GroupService {
       },
       { countUnread: false },
     );
-    await this.host.fanout(recipientsBefore, buildSyncPacket(g));
+    await this.host.fanout(recipientsBefore, await this.syncPacket(g));
   }
 
   async setMemberRole(groupId: string, memberId: string, role: GroupRole, customRole?: string): Promise<void> {
@@ -399,7 +456,7 @@ export class GroupService {
     }
     g.rev += 1;
     await this.saveGroup(g);
-    await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
+    await this.host.fanout(this.otherMemberIds(g), await this.syncPacket(g));
   }
 
   async createChannel(groupId: string, input: CreateChannelInput): Promise<GroupChannel> {
@@ -428,7 +485,7 @@ export class GroupService {
     g.channels.push(ch);
     g.rev += 1;
     await this.saveGroup(g);
-    await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
+    await this.host.fanout(this.otherMemberIds(g), await this.syncPacket(g));
     return structuredClone(ch);
   }
 
@@ -455,7 +512,7 @@ export class GroupService {
     if (patch.ttlSec !== undefined) ch.ttlSec = Math.max(0, Math.min(30 * 86_400, Math.floor(patch.ttlSec)));
     g.rev += 1;
     await this.saveGroup(g);
-    await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
+    await this.host.fanout(this.otherMemberIds(g), await this.syncPacket(g));
   }
 
   async deleteChannel(groupId: string, channelId: string): Promise<void> {
@@ -468,7 +525,7 @@ export class GroupService {
     g.unread = g.channels.reduce((acc, c) => acc + c.unread, 0);
     g.rev += 1;
     await this.saveGroup(g);
-    await this.host.fanout(this.otherMemberIds(g), buildSyncPacket(g));
+    await this.host.fanout(this.otherMemberIds(g), await this.syncPacket(g));
   }
 
   async sendMessage(groupId: string, channelId: string, rawText: string, replyToId?: string): Promise<GroupMessage> {
@@ -758,6 +815,7 @@ export class GroupService {
 
   private async deleteLocalGroup(groupId: string): Promise<void> {
     await this.host.storage.clearTable(groupMsgTable(groupId));
+    await this.host.storage.delete('group-img', groupId);
     await this.host.storage.delete('groups', groupId);
     this.groups.delete(groupId);
     this.host.onGroupsChanged();
@@ -962,12 +1020,14 @@ export class GroupService {
         lastPreview: '',
         lastActivityAt: now,
       }));
+      const pic = pkt.pic && pkt.picMime ? decodePicture(pkt.pic, pkt.picMime) : null;
       const group: Group = {
         id: pkt.gid,
         name: cleanName(pkt.name, GROUP_LIMITS.maxNameChars) || 'Gruppo',
         description: cleanText(pkt.description, GROUP_LIMITS.maxDescChars),
-        icon: pkt.icon || '💬',
+        icon: pkt.icon || GROUP_ICONS[0],
         color: pkt.color,
+        hasPic: pic !== null,
         createdAt: pkt.createdAt,
         rev: pkt.rev,
         members: pkt.members.map((m) => ({
@@ -987,7 +1047,10 @@ export class GroupService {
       };
       const ch = group.channels.find((c) => c.id === group.defaultChannelId) ?? group.channels[0]!;
       ch.unread = 1;
-      await this.saveGroup(group);
+      await this.saveGroup(
+        group,
+        pic ? [{ table: 'group-img', id: group.id, value: { mime: pic.mime, data: pic.data } }] : [],
+      );
       this.host.onNotice('info', `Sei stato aggiunto al gruppo «${group.name}».`);
       return;
     }
@@ -1019,6 +1082,19 @@ export class GroupService {
       };
     });
 
+    const extra: VaultOp[] = [];
+    let hasPic = existing.hasPic === true;
+    if (pkt.pic && pkt.picMime) {
+      const pic = decodePicture(pkt.pic, pkt.picMime);
+      if (pic) {
+        hasPic = true;
+        extra.push({ table: 'group-img', id: existing.id, value: { mime: pic.mime, data: pic.data } });
+      }
+    } else if (pkt.clearPic === true) {
+      if (hasPic) extra.push({ table: 'group-img', id: existing.id, delete: true });
+      hasPic = false;
+    }
+
     const updated: Group = {
       ...structuredClone(existing),
       rev: pkt.rev,
@@ -1026,6 +1102,7 @@ export class GroupService {
       description: cleanText(pkt.description, GROUP_LIMITS.maxDescChars),
       icon: pkt.icon || existing.icon,
       color: pkt.color,
+      hasPic,
       defaultChannelId: pkt.defaultChannelId,
       channels: nextChannels,
       members: pkt.members.map((m) => ({
@@ -1037,6 +1114,6 @@ export class GroupService {
       })),
       unread: nextChannels.reduce((acc, c) => acc + c.unread, 0),
     };
-    await this.saveGroup(updated);
+    await this.saveGroup(updated, extra);
   }
 }

@@ -13,6 +13,8 @@ import {
 } from '../../domain/groups';
 import { Badge, Button, Empty, IconButton, Switch } from '../components';
 import { formatTime } from '../format';
+import { GroupAvatar } from '../group-ui';
+import { useGroupImage } from '../hooks';
 import { Icon } from '../icons';
 import { attempt, engine, groupMessagesChanged, groups, navigate, notify, session } from '../state';
 import { CodeShareModal, RichMessageText } from './CodeSandbox';
@@ -301,6 +303,7 @@ export function GroupView({ id, channelId }: { id: string; channelId?: string })
 
   const endRef = useRef<HTMLDivElement>(null);
   const tick = groupMessagesChanged.value;
+  const picUrl = useGroupImage(id, !!g?.hasPic, g?.rev ?? 0);
 
   useEffect(() => {
     if (!g || !activeChannel) return;
@@ -395,9 +398,7 @@ export function GroupView({ id, channelId }: { id: string; channelId?: string })
       <header class="topbar">
         <IconButton icon="back" label="Torna all'elenco" class="mobile-only" onClick={() => navigate({ name: 'chats' })} />
         <button type="button" class="chat-peer" onClick={() => navigate({ name: 'group-info', id: g.id })}>
-          <span class="grp-avatar" style={{ background: g.color }} aria-hidden="true">
-            {g.icon}
-          </span>
+          <GroupAvatar icon={g.icon} color={g.color} src={picUrl} />
           <span class="chat-peer-text">
             <span class="chat-peer-name truncate">{g.name}</span>
             <span class="small muted truncate">

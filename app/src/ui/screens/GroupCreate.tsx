@@ -1,22 +1,41 @@
 import { useState } from 'preact/hooks';
 
+import { bs, type Bytes } from '../../core/bytes';
 import { GROUP_COLORS, GROUP_ICONS, GROUP_LIMITS, type GroupChannelKind } from '../../domain/groups';
 import { Badge, Button, Card, IconButton, Switch, TextArea, TextInput } from '../components';
+import { GroupAvatar, GroupColorPicker, GroupIconPicker } from '../group-ui';
+import { useBytesUrl } from '../hooks';
 import { Icon } from '../icons';
+import { prepareImage } from '../image';
 import { ContactAvatar } from '../parts';
 import { attempt, contactName, contacts, engine, navigate, notify } from '../state';
+
+type Picture = { mime: string; data: Bytes };
 
 export function GroupCreate() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [icon, setIcon] = useState<string>(GROUP_ICONS[0]);
   const [color, setColor] = useState<string>(GROUP_COLORS[0]);
+  const [pic, setPic] = useState<Picture | null>(null);
+  const [busyPic, setBusyPic] = useState(false);
   const [includeAnnouncements, setIncludeAnnouncements] = useState(true);
   const [includeIdeas, setIncludeIdeas] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
 
+  const picUrl = useBytesUrl(pic);
   const eligible = contacts.value.filter((c) => c.state === 'active' && c.kind !== 'guest');
+
+  async function pickImage(file: File) {
+    if (busyPic) return;
+    setBusyPic(true);
+    await attempt(async () => {
+      const img = await prepareImage(file, 'group');
+      setPic({ mime: img.mime, data: bs(img.data) });
+    });
+    setBusyPic(false);
+  }
 
   function toggleMember(id: string) {
     setSelected((prev) => {
@@ -50,6 +69,7 @@ export function GroupCreate() {
         description: description.trim(),
         icon,
         color,
+        pic: pic ? { mime: pic.mime, data: pic.data } : null,
         memberIds: [...selected],
         initialChannels,
       });
@@ -72,17 +92,15 @@ export function GroupCreate() {
       <div class="page-scroll">
         <form class="stack" style={{ gap: '16px', maxWidth: '580px', margin: '0 auto' }} onSubmit={onSubmit}>
           <Card>
-            <div class="row" style={{ gap: '14px', alignItems: 'center', marginBottom: '14px' }}>
-              <span class="grp-avatar grp-avatar-lg" style={{ background: color }} aria-hidden="true">
-                {icon}
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600 }}>{name.trim() || 'Nome del gruppo'}</div>
-                <div class="small muted truncate">{description.trim() || 'Gruppo cifrato end-to-end con canali, ruoli e sondaggi.'}</div>
+            <div class="grp-preview">
+              <GroupAvatar icon={icon} color={color} src={picUrl} large />
+              <div class="grp-preview-text">
+                <div class="grp-preview-name">{name.trim() || 'Nome del gruppo'}</div>
+                <div class="small muted truncate">{description.trim() || 'Gruppo cifrato end-to-end'}</div>
               </div>
             </div>
 
-            <div class="stack" style={{ gap: '12px' }}>
+            <div class="stack" style={{ gap: '14px' }}>
               <TextInput
                 label="Nome"
                 placeholder="Es. Team Progetto, Amici, Circolo..."
@@ -100,37 +118,24 @@ export function GroupCreate() {
                 onInput={(e) => setDescription((e.target as HTMLTextAreaElement).value)}
               />
 
-              <div>
-                <div class="field-label" style={{ marginBottom: '6px' }}>Icona</div>
-                <div class="grp-picker">
-                  {GROUP_ICONS.map((em) => (
-                    <button
-                      key={em}
-                      type="button"
-                      class={`grp-pick-btn${icon === em ? ' is-selected' : ''}`}
-                      onClick={() => setIcon(em)}
-                      aria-label={`Scegli icona ${em}`}
-                    >
-                      {em}
-                    </button>
-                  ))}
-                </div>
+              <div class="field">
+                <span class="field-label">Icona</span>
+                <GroupIconPicker
+                  value={icon}
+                  onChange={(next) => {
+                    setIcon(next);
+                    setPic(null);
+                  }}
+                  picUrl={picUrl}
+                  onPickImage={(file) => void pickImage(file)}
+                  onClearImage={() => setPic(null)}
+                  busy={busyPic}
+                />
               </div>
 
-              <div>
-                <div class="field-label" style={{ marginBottom: '6px' }}>Colore</div>
-                <div class="grp-picker">
-                  {GROUP_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      class={`grp-color-btn${color === c ? ' is-selected' : ''}`}
-                      style={{ background: c }}
-                      onClick={() => setColor(c)}
-                      aria-label={`Scegli colore ${c}`}
-                    />
-                  ))}
-                </div>
+              <div class="field">
+                <span class="field-label">Colore</span>
+                <GroupColorPicker value={color} onChange={setColor} />
               </div>
             </div>
           </Card>

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { GROUP_LIMITS } from '../src/domain/groups';
 import { befriend, makePeer, restartPeer, type Peer, type PeerOptions } from './support/peers';
 import { startRealServer, waitUntil, type RunningServer } from './support/server';
 
@@ -180,4 +181,88 @@ describe('gruppi cifrati end-to-end', () => {
       'Alice vede che Bob è uscito',
     );
   });
+
+  it('icona come immagine: creazione, sincronizzazione, aggiornamento, rimozione e rifiuto formati non validi', async () => {
+    const alice = await mk('Alice');
+    const bob = await mk('Bob');
+    await befriend(alice, bob);
+
+    const pngA = fakePng(120, 'a');
+    const jpgB = fakeJpeg(200, 'b');
+
+    await expect(
+      alice.m.createGroup({
+        name: 'Gif',
+        pic: { mime: 'image/gif', data: fakeGif() },
+        memberIds: [bob.m.fingerprint],
+      }),
+    ).rejects.toThrow(/formato/i);
+
+    await expect(
+      alice.m.createGroup({
+        name: 'Falso',
+        pic: { mime: 'image/png', data: jpgB },
+        memberIds: [bob.m.fingerprint],
+      }),
+    ).rejects.toThrow(/formato/i);
+
+    await expect(
+      alice.m.createGroup({
+        name: 'Enorme',
+        pic: { mime: 'image/png', data: fakePng(GROUP_LIMITS.maxPicBytes + 1, 'x') },
+        memberIds: [bob.m.fingerprint],
+      }),
+    ).rejects.toThrow(/grande/i);
+
+    const g = await alice.m.createGroup({
+      name: 'Con immagine',
+      pic: { mime: 'image/png', data: pngA },
+      memberIds: [bob.m.fingerprint],
+    });
+    expect(g.hasPic).toBe(true);
+    expect(await alice.m.getGroupImage(g.id)).toEqual({ mime: 'image/png', data: pngA });
+
+    await waitUntil(async () => {
+      const bg = bob.m.getGroup(g.id);
+      if (!bg?.hasPic) return false;
+      const img = await bob.m.getGroupImage(g.id);
+      return img?.mime === 'image/png' && img.data.length === pngA.length && img.data.every((v, i) => v === pngA[i]);
+    }, 'Bob riceve il gruppo con immagine');
+
+    await alice.m.updateGroup(g.id, { pic: { mime: 'image/jpeg', data: jpgB } });
+    await waitUntil(async () => {
+      const img = await bob.m.getGroupImage(g.id);
+      return img?.mime === 'image/jpeg' && img.data.length === jpgB.length && img.data[0] === 0xff;
+    }, 'Bob riceve la nuova immagine');
+
+    await alice.m.updateGroup(g.id, { name: 'Solo nome' });
+    await waitUntil(() => bob.m.getGroup(g.id)?.name === 'Solo nome', 'Bob riceve il nome');
+    expect(bob.m.getGroup(g.id)?.hasPic).toBe(true);
+    expect((await bob.m.getGroupImage(g.id))?.mime).toBe('image/jpeg');
+
+    await alice.m.updateGroup(g.id, { pic: null });
+    await waitUntil(() => bob.m.getGroup(g.id)?.hasPic === false, 'Bob vede rimossa l’immagine');
+    expect(await bob.m.getGroupImage(g.id)).toBeUndefined();
+    expect(await alice.m.getGroupImage(g.id)).toBeUndefined();
+  });
 });
+
+function fakePng(total: number, fill: string): Uint8Array<ArrayBuffer> {
+  const b = new Uint8Array(Math.max(total, 16));
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  for (let i = 12; i < b.length; i++) b[i] = fill.charCodeAt(0) & 0xff;
+  return b;
+}
+
+function fakeJpeg(total: number, fill: string): Uint8Array<ArrayBuffer> {
+  const b = new Uint8Array(Math.max(total, 16));
+  b.set([0xff, 0xd8, 0xff, 0xe0]);
+  for (let i = 4; i < b.length; i++) b[i] = fill.charCodeAt(0) & 0xff;
+  return b;
+}
+
+function fakeGif(): Uint8Array<ArrayBuffer> {
+  const b = new Uint8Array(16);
+  b.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+  return b;
+}

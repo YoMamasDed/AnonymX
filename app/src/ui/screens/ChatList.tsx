@@ -4,7 +4,8 @@ import type { Group } from '../../domain/groups';
 import type { Contact } from '../../domain/types';
 import { Avatar, Badge, Button, Empty, IconButton } from '../components';
 import { listTime } from '../format';
-import { useOwnFrame, useOwnImage } from '../hooks';
+import { GroupAvatar } from '../group-ui';
+import { useGroupImage, useOwnFrame, useOwnImage } from '../hooks';
 import { Icon } from '../icons';
 import { ConnectionStatus, ContactAvatar, LevelBadge } from '../parts';
 import { contactName, contacts, groups, incoming, navigate, ownProfile, route, session, t } from '../state';
@@ -64,6 +65,7 @@ function ContactRow({ c, active }: { c: Contact; active: boolean }) {
 
 function GroupRow({ g, active }: { g: Group; active: boolean }) {
   const unread = g.unread > 0;
+  const pic = useGroupImage(g.id, !!g.hasPic, g.rev);
   return (
     <button
       type="button"
@@ -71,9 +73,7 @@ function GroupRow({ g, active }: { g: Group; active: boolean }) {
       onClick={() => navigate({ name: 'group', id: g.id })}
       aria-current={active ? 'true' : undefined}
     >
-      <span class="grp-avatar" style={{ background: g.color }} aria-hidden="true">
-        {g.icon}
-      </span>
+      <GroupAvatar icon={g.icon} color={g.color} src={pic} />
       <span class="chat-row-body">
         <span class="chat-row-top">
           <span class="chat-row-name truncate">{g.name}</span>

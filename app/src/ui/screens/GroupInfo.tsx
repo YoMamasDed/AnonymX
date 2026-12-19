@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { bs, type Bytes } from '../../core/bytes';
 import {
   GROUP_COLORS,
   GROUP_ICONS,
@@ -10,9 +11,14 @@ import {
   type GroupRole,
 } from '../../domain/groups';
 import { Badge, Button, Card, Empty, IconButton, Switch, TextArea, TextInput, confirmDialog } from '../components';
+import { GroupAvatar, GroupColorPicker, GroupIconPicker } from '../group-ui';
+import { useBytesUrl, useGroupImage } from '../hooks';
 import { Icon } from '../icons';
+import { prepareImage } from '../image';
 import { ContactAvatar } from '../parts';
 import { attempt, contactName, contacts, engine, groups, navigate, notify, session } from '../state';
+
+type Picture = { mime: string; data: Bytes };
 
 const TTL_OPTIONS = [
   { label: 'Mai', value: 0 },
@@ -41,7 +47,12 @@ export function GroupInfo({ id }: { id: string }) {
   const [description, setDescription] = useState(g?.description ?? '');
   const [icon, setIcon] = useState(g?.icon ?? GROUP_ICONS[0]);
   const [color, setColor] = useState(g?.color ?? GROUP_COLORS[0]);
+  const [picDraft, setPicDraft] = useState<Picture | null | undefined>(undefined);
+  const [busyPic, setBusyPic] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
+  const storedPic = useGroupImage(id, !!g?.hasPic, g?.rev ?? 0);
+  const draftPicUrl = useBytesUrl(picDraft === undefined ? undefined : picDraft);
+  const previewPic = picDraft === undefined ? storedPic : draftPicUrl;
 
   const [newChName, setNewChName] = useState('');
   const [newChTopic, setNewChTopic] = useState('');
@@ -76,10 +87,24 @@ export function GroupInfo({ id }: { id: string }) {
         description: description.trim(),
         icon,
         color,
+        ...(picDraft !== undefined ? { pic: picDraft } : {}),
       }),
     );
     setSavingMeta(false);
-    if (ok) notify('Gruppo aggiornato.', 'ok');
+    if (ok) {
+      setPicDraft(undefined);
+      notify('Gruppo aggiornato.', 'ok');
+    }
+  }
+
+  async function pickImage(file: File) {
+    if (busyPic) return;
+    setBusyPic(true);
+    await attempt(async () => {
+      const img = await prepareImage(file, 'group');
+      setPicDraft({ mime: img.mime, data: bs(img.data) });
+    });
+    setBusyPic(false);
   }
 
   async function handleCreateChannel(e: Event) {
@@ -132,9 +157,7 @@ export function GroupInfo({ id }: { id: string }) {
         <div class="stack" style={{ gap: '16px', maxWidth: '640px', margin: '0 auto' }}>
           <Card>
             <div class="row" style={{ gap: '14px', alignItems: 'center' }}>
-              <span class="grp-avatar grp-avatar-lg" style={{ background: g.color }} aria-hidden="true">
-                {g.icon}
-              </span>
+              <GroupAvatar icon={isAdmin ? icon : g.icon} color={isAdmin ? color : g.color} src={isAdmin ? previewPic : storedPic} large />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '18px', fontWeight: 700 }}>{g.name}</div>
                 <div class="small muted">
@@ -159,23 +182,23 @@ export function GroupInfo({ id }: { id: string }) {
                   value={description}
                   onInput={(e) => setDescription((e.target as HTMLTextAreaElement).value)}
                 />
-                <div class="grp-picker">
-                  {GROUP_ICONS.map((em) => (
-                    <button key={em} type="button" class={`grp-pick-btn${icon === em ? ' is-selected' : ''}`} onClick={() => setIcon(em)}>
-                      {em}
-                    </button>
-                  ))}
+                <div class="field">
+                  <span class="field-label">Icona</span>
+                  <GroupIconPicker
+                    value={icon}
+                    onChange={(next) => {
+                      setIcon(next);
+                      setPicDraft(null);
+                    }}
+                    picUrl={previewPic}
+                    onPickImage={(file) => void pickImage(file)}
+                    onClearImage={() => setPicDraft(null)}
+                    busy={busyPic}
+                  />
                 </div>
-                <div class="grp-picker">
-                  {GROUP_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      class={`grp-color-btn${color === c ? ' is-selected' : ''}`}
-                      style={{ background: c }}
-                      onClick={() => setColor(c)}
-                    />
-                  ))}
+                <div class="field">
+                  <span class="field-label">Colore</span>
+                  <GroupColorPicker value={color} onChange={setColor} />
                 </div>
                 <Button type="submit" variant="primary" size="sm" busy={savingMeta}>
                   Salva modifiche

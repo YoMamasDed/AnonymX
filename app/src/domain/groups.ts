@@ -67,6 +67,7 @@ export interface Group {
   description: string;
   icon: string;
   color: string;
+  hasPic?: boolean;
   createdAt: number;
   rev: number;
   members: GroupMember[];
@@ -95,20 +96,35 @@ export const GROUP_LIMITS = {
   maxPinsPerChannel: 15,
   maxReactionEmojiChars: 16,
   maxDistinctReactions: 20,
+  maxPicBytes: 24 * 1024,
 } as const;
 
+export const GROUP_PIC_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type GroupPicMime = (typeof GROUP_PIC_MIMES)[number];
+
+export const GROUP_PIC_B64_MAX = Math.ceil((GROUP_LIMITS.maxPicBytes * 4) / 3) + 8;
+
+export function sniffPicMime(b: Uint8Array): GroupPicMime | null {
+  if (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
+    return 'image/webp';
+  }
+  return null;
+}
+
 export const GROUP_COLORS = [
-  '#3b82f6',
-  '#8b5cf6',
-  '#ec4899',
-  '#10b981',
-  '#f59e0b',
-  '#ef4444',
-  '#06b6d4',
-  '#6366f1',
+  '#c2542b',
+  '#a87a2c',
+  '#9c3d3d',
+  '#8a3f66',
+  '#5f4b9e',
+  '#3c62a8',
+  '#2e7885',
+  '#3d7a58',
 ] as const;
 
-export const GROUP_ICONS = ['💬', '🚀', '🛡️', '⚡', '🎯', '🔥', '🎮', '📚', '🎵', '🌍', '🧠', '✨'] as const;
+export const GROUP_ICONS = ['chat', 'rocket', 'shield', 'bolt', 'target', 'flame', 'gamepad', 'book', 'music', 'globe', 'cpu', 'sparkle'] as const;
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '👀', '🎉'] as const;
 
@@ -196,6 +212,9 @@ export type GroupPacket =
       description: string;
       icon: string;
       color: string;
+      pic?: string;
+      picMime?: GroupPicMime;
+      clearPic?: true;
       createdAt: number;
       defaultChannelId: string;
       members: WireGroupMember[];
@@ -289,6 +308,21 @@ const isStr = (v: unknown, max: number): v is string => typeof v === 'string' &&
 const isPosInt = (v: unknown, max: number): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
 
+function isSyncPic(o: Record<string, unknown>): boolean {
+  const hasPic = o.pic !== undefined;
+  const clearing = o.clearPic !== undefined;
+  if (hasPic && clearing) return false;
+  if (clearing) return o.clearPic === true;
+  if (!hasPic) return o.picMime === undefined;
+  return (
+    typeof o.pic === 'string' &&
+    o.pic.length > 0 &&
+    o.pic.length <= GROUP_PIC_B64_MAX &&
+    typeof o.picMime === 'string' &&
+    (GROUP_PIC_MIMES as readonly string[]).includes(o.picMime)
+  );
+}
+
 export function parseGroupPacket(raw: unknown): GroupPacket | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
@@ -302,6 +336,7 @@ export function parseGroupPacket(raw: unknown): GroupPacket | null {
         o.name.trim().length === 0 ||
         !isStr(o.description, GROUP_LIMITS.maxDescChars * 2) ||
         !isStr(o.icon, 16) ||
+        !isSyncPic(o) ||
         typeof o.color !== 'string' ||
         !COLOR_RE.test(o.color) ||
         typeof o.createdAt !== 'number' ||
@@ -366,8 +401,13 @@ export function parseGroupPacket(raw: unknown): GroupPacket | null {
         rev: o.rev,
         name: o.name,
         description: o.description,
-        icon: o.icon || '💬',
+        icon: o.icon || GROUP_ICONS[0],
         color: o.color,
+        ...(typeof o.pic === 'string'
+          ? { pic: o.pic, picMime: o.picMime as GroupPicMime }
+          : o.clearPic === true
+            ? { clearPic: true as const }
+            : {}),
         createdAt: o.createdAt,
         defaultChannelId: o.defaultChannelId,
         members,

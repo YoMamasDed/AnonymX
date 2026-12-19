@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { hexToHsv, hsvToHex, normalizeHex, rgbToHex } from '../src/ui/color';
 import { dayLabel, formatTime, groups, listTime, plural, relative, sameDay, shortFp } from '../src/ui/format';
 import { parseHash, toHash, type Route } from '../src/ui/route';
 import { DEFAULT_THEME, PRESETS, accentText, contrastRatio, deriveTokens, isHex, isLight, mix, mutedText, parseTheme, readableOn } from '../src/ui/theme';
@@ -99,6 +100,41 @@ describe('tema', () => {
     expect(isHex('#abcdef')).toBe(true);
     expect(isHex('#abcde')).toBe(false);
     expect(isHex(5)).toBe(false);
+  });
+});
+
+describe('selettore colore', () => {
+  it('converte tra esadecimale e HSV senza perdite', () => {
+    for (const hex of ['#000000', '#FFFFFF', '#FF6600', '#4DA3FF', '#3DDC84', '#FAF7F2', '#12060F', '#808080', '#FF0000', '#00FF00', '#0000FF', '#1B1B1B']) {
+      const { h, s, v } = hexToHsv(hex);
+      expect(hsvToHex(h, s, v), hex).toBe(hex);
+    }
+  });
+
+  it('calcola tonalità, saturazione e valore attesi', () => {
+    expect(hexToHsv('#FF0000')).toEqual({ h: 0, s: 1, v: 1 });
+    const c = hexToHsv('#FF6600');
+    expect(Math.round(c.h)).toBe(24);
+    expect(c.s).toBe(1);
+    expect(c.v).toBe(1);
+    expect(hexToHsv('#808080').s).toBe(0);
+    expect(hexToHsv('non-valido')).toEqual({ h: 0, s: 0, v: 0 });
+  });
+
+  it('limita i valori fuori intervallo e normalizza l’esadecimale', () => {
+    expect(hsvToHex(360, 1, 1)).toBe('#FF0000');
+    expect(hsvToHex(-60, 2, 1.5)).toBe('#FF00FF');
+    expect(hsvToHex(120, 1, 0)).toBe('#000000');
+    expect(rgbToHex(255, 102, 0)).toBe('#FF6600');
+    expect(rgbToHex(-5, 300, 12.6)).toBe('#00FF0D');
+  });
+
+  it('accetta esadecimale con o senza cancelletto e rifiuta il resto', () => {
+    expect(normalizeHex('#ff6600')).toBe('#FF6600');
+    expect(normalizeHex(' ff6600 ')).toBe('#FF6600');
+    expect(normalizeHex('ff660')).toBeNull();
+    expect(normalizeHex('#GG0000')).toBeNull();
+    expect(normalizeHex('red')).toBeNull();
   });
 });
 

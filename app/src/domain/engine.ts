@@ -884,9 +884,16 @@ export class Messenger {
 
   async updateGroup(
     groupId: string,
-    patch: { name?: string; description?: string; icon?: string; color?: string },
+    patch: { name?: string; description?: string; icon?: string; color?: string; pic?: { mime: string; data: Uint8Array } | null },
   ): Promise<void> {
     return this.ops.run(() => this.groups.updateGroup(groupId, patch));
+  }
+
+  async getGroupImage(groupId: string): Promise<{ mime: string; data: Bytes } | undefined> {
+    const g = this.groups.getGroup(groupId);
+    if (!g || !g.hasPic) return undefined;
+    const row = await this.storage.get<{ mime: string; data: Bytes }>('group-img', groupId);
+    return row ? { mime: row.mime, data: row.data } : undefined;
   }
 
   async addGroupMember(groupId: string, contactId: string): Promise<void> {

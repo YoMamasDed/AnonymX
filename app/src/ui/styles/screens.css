@@ -968,9 +968,6 @@ button.list-item:hover:not(:disabled) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
-.color-row .input {
-  min-height: 44px;
-}
 .code {
   width: 100%;
   min-height: 140px;
@@ -1418,21 +1415,153 @@ button.list-item:hover:not(:disabled) {
 }
 
 .grp-avatar {
+  --grp: var(--accent);
   flex: none;
   display: grid;
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 14px;
-  font-size: 1.25rem;
-  color: #fff;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--grp) 18%, var(--surface-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--grp) 38%, var(--border));
+  color: color-mix(in srgb, var(--grp) 55%, var(--text));
+  font-size: 1.15rem;
+  line-height: 1;
   user-select: none;
 }
 .grp-avatar-lg {
-  width: 56px;
-  height: 56px;
+  width: 60px;
+  height: 60px;
   border-radius: 16px;
-  font-size: 1.7rem;
+  font-size: 1.6rem;
+}
+.grp-avatar-glyph {
+  display: block;
+  line-height: 1;
+}
+.grp-avatar.has-pic {
+  overflow: hidden;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: inherit;
+}
+.grp-avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.grp-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.grp-preview-text {
+  flex: 1;
+  min-width: 0;
+}
+.grp-preview-name {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.grp-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.grp-icon-btn {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.grp-icon-btn:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.grp-icon-btn.is-selected {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.grp-pic-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.grp-pic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.grp-pic-btn:hover {
+  border-color: var(--muted);
+}
+.grp-pic-btn.is-set {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.grp-pic-btn.is-busy {
+  opacity: 0.6;
+  cursor: progress;
+}
+.grp-pic-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.grp-pic-clear {
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.grp-pic-clear:hover {
+  color: var(--text);
+}
+.grp-color-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.grp-color-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--grp, var(--accent));
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: transform 0.15s;
+}
+.grp-color-btn:hover {
+  transform: translateY(-1px);
+}
+.grp-color-btn.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .grp-picker {
@@ -1449,20 +1578,6 @@ button.list-item:hover:not(:disabled) {
   font-size: 1.05rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
-}
-.grp-pick-btn.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.grp-color-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-}
-.grp-color-btn.is-selected {
-  border-color: var(--text);
-  transform: scale(1.1);
 }
 
 .grp-member-pick {

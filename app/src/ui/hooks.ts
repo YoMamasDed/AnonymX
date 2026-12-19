@@ -55,6 +55,26 @@ export function useOwnImage(slot: ImageSlot): string | null {
   return useObjectUrl(async () => (has && s ? s.messenger.getOwnImage(slot) : undefined), [slot, has, p?.rev, s]);
 }
 
+export function useGroupImage(groupId: string, hasPic: boolean, rev: number): string | null {
+  const s = session.value;
+  return useObjectUrl(async () => (hasPic && s ? s.messenger.getGroupImage(groupId) : undefined), [groupId, hasPic, rev, s]);
+}
+
+export function useBytesUrl(img: { mime: string; data: Bytes } | null | undefined): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!img) {
+      setUrl(null);
+      return;
+    }
+    const made = URL.createObjectURL(new Blob([img.data], { type: img.mime }));
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [img?.mime, img?.data]);
+  return url;
+}
+
 export function useContactFrame(contactId: string): string {
   const c = contacts.value.find((x) => x.id === contactId);
   const s = session.value;

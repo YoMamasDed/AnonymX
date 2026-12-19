@@ -1,5 +1,6 @@
 import { encodeGif } from '../core/gif';
 import { UserError } from '../domain/engine';
+import { GROUP_LIMITS } from '../domain/groups';
 import { LIMITS } from '../domain/types';
 import {
   SLOT_ASPECT,
@@ -19,13 +20,13 @@ export type PreparedAnimation = { data: Uint8Array; mime: 'image/gif' };
 
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 
-const SIZES = { pfp: [256, 256], banner: [600, 200] } as const;
+const SIZES = { pfp: [256, 256], banner: [600, 200], group: [256, 256] } as const;
 
 function toBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-export async function prepareImage(file: File, slot: 'pfp' | 'banner'): Promise<PreparedImage> {
+export async function prepareImage(file: File, slot: 'pfp' | 'banner' | 'group'): Promise<PreparedImage> {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new UserError('Formato non supportato: usa JPEG, PNG o WebP.');
   if (file.size > 25 * 1024 * 1024) throw new UserError('Immagine troppo pesante da elaborare.');
   let bitmap: ImageBitmap;
@@ -36,6 +37,7 @@ export async function prepareImage(file: File, slot: 'pfp' | 'banner'): Promise<
   }
   try {
     const [tw, th] = SIZES[slot];
+    const cap = slot === 'group' ? GROUP_LIMITS.maxPicBytes : LIMITS.imageBytes;
     for (let scale = 1; scale >= 0.3; scale *= 0.8) {
       const w = Math.max(16, Math.round(tw * scale));
       const h = Math.max(16, Math.round(th * scale));
@@ -53,7 +55,7 @@ export async function prepareImage(file: File, slot: 'pfp' | 'banner'): Promise<
         for (const quality of [0.86, 0.72, 0.58, 0.44, 0.3]) {
           const blob = await toBlob(canvas, type, quality);
           if (!blob || blob.type !== type) break;
-          if (blob.size <= LIMITS.imageBytes - 256) return { data: new Uint8Array(await blob.arrayBuffer()), mime: type };
+          if (blob.size <= cap - 256) return { data: new Uint8Array(await blob.arrayBuffer()), mime: type };
         }
       }
     }

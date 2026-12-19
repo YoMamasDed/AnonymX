@@ -41,7 +41,7 @@ Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se
 - **Messaggi cifrati end-to-end** (Double Ratchet di Signal + una busta sigillata AES-256-GCM). Il server inoltra buste che non sa aprire e non conserva niente.
 - **Nessun numero di telefono, nessuna email.** Account standard (nome utente + password + nome visibile) con archivio locale cifrato (Argon2id) e **nessun recupero della password**; oppure **ospite** (token di 75 caratteri, solo testo, tutto in memoria).
 - **Livelli di relazione** decisi da chi riceve: *Sconosciuto* (testo), *Amico* (foto, note vocali, video, chiamate vocali), *Amico Fidato* (file non compressi). Di default allegati e chiamate vanno direttamente da dispositivo a dispositivo senza passare da server relay (l'altra persona può vedere il tuo IP). Se il server offre un relay TURN e vuoi nascondere il tuo IP agli Amici, puoi attivare «Nascondi il tuo IP con un relay» in Impostazioni → Privacy.
-- **Gruppi E2EE multi-canale** (canali di testo, annunci, forum) con **sondaggi** e cifratura per canale.
+- **Gruppi E2EE multi-canale** (canali di testo, annunci, forum) con **sondaggi**, icona a simbolo o immagine personalizzata (JPEG, PNG o WebP) e cifratura per canale.
 - **Chiamate vocali** uno a uno (solo audio, niente video), dirette o via TURN.
 - **Foto «una sola volta»**, stile WhatsApp: non si scaricano da sole, si aprono una volta e poi spariscono dal tuo dispositivo e, tramite una ricevuta, anche da quello di chi le ha inviate. È una cortesia, non una protezione: non blocca gli screenshot né un client modificato.
 - **Profilo personalizzabile**: foto profilo e banner con immagine statica (fino a 30 KB) oppure con una GIF animata ricavata da un video, fino a 300 KB, scegliendo il ritaglio e l'intervallo da usare; 50 cornici statiche e 50 animate attorno all'avatar, visibili agli Amici reciproci insieme a foto e banner.
@@ -49,7 +49,7 @@ Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se
 - **Terminale chiuso**: i blocchi di codice condivisi in chat si aprono in una sandbox isolata nel browser; la shell virtuale non esegue nulla sul sistema.
 - **Plugin locali** (temi e filtri WebAssembly isolati, senza rete): [`docs/PLUGIN.md`](docs/PLUGIN.md).
 - **185 lingue** all'avvio (default inglese, RTL automatico) e cambio lingua in qualsiasi momento.
-- **Interfaccia minimalista** nera con accento arancione `#FF6600`, tutta personalizzabile; tenda di privacy sulla vista multitasking; blocco automatico.
+- **Interfaccia minimalista** nera con accento arancione `#FF6600`, tutta personalizzabile con un selettore colori integrato; tenda di privacy sulla vista multitasking; blocco automatico.
 - **Server di segnalazione** senza log, con lo stato solo in RAM.
 
 ## Com'è pubblicata

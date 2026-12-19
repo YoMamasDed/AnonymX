@@ -1,9 +1,24 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
+import { ColorField, ColorPanel } from '../../color-picker';
 import { Button, Card, Field, Segmented, TextArea, TextInput, copyText } from '../../components';
 import { Icon } from '../../icons';
 import { DEFAULT_THEME, PRESETS, contrastRatio, parseTheme, type Theme } from '../../theme';
 import { notify, setTheme, theme } from '../../state';
+
+type ColorKey = 'bg' | 'accent' | 'text';
+
+const COLOR_FIELDS: ReadonlyArray<{ key: ColorKey; label: string }> = [
+  { key: 'bg', label: 'Sfondo' },
+  { key: 'accent', label: 'Accento' },
+  { key: 'text', label: 'Testo' },
+];
+
+const SWATCHES: Record<ColorKey, readonly string[]> = {
+  bg: ['#000000', '#0B0F14', '#050A16', '#04100A', '#1A1410', '#12060F', '#1F1F1F', '#262626', '#FAF7F2', '#FFF8EE', '#F5F1EA', '#FFFFFF'],
+  accent: ['#FF6600', '#FF8A3D', '#FFD400', '#E85D04', '#FF5E6C', '#F472B6', '#A78BFA', '#4DA3FF', '#22D3EE', '#3DDC84'],
+  text: ['#FFFFFF', '#F2F2F2', '#ECECEC', '#E8EEF9', '#D4D4D4', '#A3A3A3', '#71717A', '#1B1B1B', '#111827', '#000000'],
+};
 
 function ThemeCard({ t, active }: { t: Theme; active: boolean }) {
   return (
@@ -22,11 +37,20 @@ export function AppearanceSettings() {
   const [draft, setDraft] = useState<Theme>(current);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [openColor, setOpenColor] = useState<ColorKey | null>(null);
+  const triggers = useRef<Partial<Record<ColorKey, HTMLButtonElement | null>>>({});
+  const panelId = useId();
 
   useEffect(() => setDraft(current), [current]);
 
   const contrast = contrastRatio(draft.bg, draft.text);
   const readable = contrast >= 3;
+
+  const closeColor = () => {
+    const key = openColor;
+    setOpenColor(null);
+    if (key) requestAnimationFrame(() => triggers.current[key]?.focus());
+  };
 
   const edit = (patch: Partial<Theme>) => {
     const next = { ...draft, ...patch, id: 'personalizzato', name: patch.name ?? (draft.id === 'personalizzato' ? draft.name : 'Personalizzato') };
@@ -57,16 +81,35 @@ export function AppearanceSettings() {
         <div class="form">
           <TextInput label="Nome del tema" value={draft.name} maxLength={40} onInput={(e) => edit({ name: (e.target as HTMLInputElement).value })} />
           <div class="color-row">
-            <Field label="Primario (sfondo)">
-              <input class="input" type="color" value={draft.bg.toLowerCase()} onInput={(e) => edit({ bg: (e.target as HTMLInputElement).value.toUpperCase() })} aria-label="Colore primario" />
-            </Field>
-            <Field label="Accento">
-              <input class="input" type="color" value={draft.accent.toLowerCase()} onInput={(e) => edit({ accent: (e.target as HTMLInputElement).value.toUpperCase() })} aria-label="Colore d'accento" />
-            </Field>
-            <Field label="Testo">
-              <input class="input" type="color" value={draft.text.toLowerCase()} onInput={(e) => edit({ text: (e.target as HTMLInputElement).value.toUpperCase() })} aria-label="Colore del testo" />
-            </Field>
+            {COLOR_FIELDS.map((f) => (
+              <ColorField
+                key={f.key}
+                label={f.label}
+                value={draft[f.key]}
+                open={openColor === f.key}
+                panelId={panelId}
+                buttonRef={(el) => {
+                  triggers.current[f.key] = el;
+                }}
+                onToggle={() => setOpenColor((cur) => (cur === f.key ? null : f.key))}
+                onClose={closeColor}
+              />
+            ))}
           </div>
+          {openColor ? (
+            <ColorPanel
+              id={panelId}
+              label={COLOR_FIELDS.find((f) => f.key === openColor)!.label}
+              value={draft[openColor]}
+              swatches={SWATCHES[openColor]}
+              onChange={(hex) => {
+                const patch: Partial<Theme> = {};
+                patch[openColor] = hex;
+                edit(patch);
+              }}
+              onClose={closeColor}
+            />
+          ) : null}
           {!readable ? (
             <p class="field-error" role="alert">
               Il testo non contrasta abbastanza con lo sfondo ({contrast.toFixed(1)}:1, ne servono almeno 3:1): non lo applico.
