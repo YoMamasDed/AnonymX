@@ -1,0 +1,14 @@
+{
+  "name": "anonymx-desktop",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Guscio nativo Tauri per la PWA AnonymX (Windows, Linux, macOS, Android)",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "tauri": "tauri",
+    "icons": "tauri icon ../app/public/icons/icon-512.png -o src-tauri/icons"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

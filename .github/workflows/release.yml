@@ -1,0 +1,222 @@
+# Costruisce e pubblica gli installer nativi di AnonymX (guscio Tauri in desktop/).
+#
+#  - si attiva con un tag v* (per esempio `git tag v0.3.0 && git push origin v0.3.0`)
+#    oppure a mano da Actions → «Rilascia gli installer» → Run workflow
+#  - desktop: Windows (setup .exe), Linux (AppImage + .deb), macOS (dmg Apple Silicon e Intel)
+#    con artefatti firmati per l'aggiornamento automatico e latest.json
+#  - android: APK universale (firmato con il keystore di rilascio se i secret ci sono,
+#    altrimenti con la chiave di debug)
+#  - la release viene creata come BOZZA: va pubblicata a mano dopo aver provato gli installer
+#
+# Secret richiesti (vedi docs/INSTALLER.md):
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+# Secret facoltativi per firmare l'APK di rilascio:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+
+name: Rilascia gli installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  controlli:
+    name: Controlla versione e segreti
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: La versione in tauri.conf.json corrisponde al tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          CONF=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
+          echo "Versione in tauri.conf.json: $CONF · tag: $GITHUB_REF_NAME"
+          if [ "v$CONF" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Il tag $GITHUB_REF_NAME non corrisponde alla versione $CONF di desktop/src-tauri/tauri.conf.json"
+            exit 1
+          fi
+      - name: La chiave pubblica dell'updater è configurata
+        run: |
+          if grep -q "SOSTITUISCI_CON_LA_CHIAVE_PUBBLICA" desktop/src-tauri/tauri.conf.json; then
+            echo "::error::Manca la chiave pubblica dell'updater in desktop/src-tauri/tauri.conf.json: segui docs/INSTALLER.md e ripubblica il tag."
+            exit 1
+          fi
+      - name: I segreti di firma ci sono
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Manca il secret TAURI_SIGNING_PRIVATE_KEY (vedi docs/INSTALLER.md)."
+            exit 1
+          fi
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            echo "::warning::Manca ANDROID_KEYSTORE_BASE64: l'APK Android sarà firmato con la chiave di debug e andrà reinstallato a mano a ogni versione."
+          fi
+
+  desktop:
+    name: ${{ matrix.name }}
+    needs: controlli
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            target: ''
+            args: --bundles nsis
+          - name: Linux x64
+            os: ubuntu-22.04
+            target: ''
+            args: --bundles appimage,deb
+          - name: macOS Apple Silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles app,dmg
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --bundles app,dmg
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze di sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+          key: ${{ matrix.target }}
+      - name: Dipendenze del guscio Tauri
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          tagName: v__VERSION__
+          releaseName: AnonymX __VERSION__
+          releaseBody: |
+            Installer nativi di AnonymX per Windows, Linux e macOS, più l'APK Android allegato appena pronto.
+
+            - **Windows**: `AnonymX___VERSION___x64-setup.exe`
+            - **Linux**: `.AppImage` (portatile) e `.deb`
+            - **macOS**: `.dmg` per Apple Silicon e per Intel
+            - **Android**: `.apk` (se il nome finisce con `-debug` è firmato con la chiave di debug e va reinstallato a mano a ogni versione; l'app dentro si aggiorna comunque da sola)
+
+            L'app nativa apre la PWA pubblicata su https://yomamasded.github.io/AnonymX/ e, su desktop, si aggiorna da sola da questa pagina. Senza certificati di firma Windows/macOS il sistema può mostrare un avviso: installa solo se riconosci il progetto.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.args }}
+
+  android:
+    name: Android (APK)
+    needs: [controlli, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-37 build-tools;37.0.0 ndk;29.0.13846066
+      - name: Variabili per il NDK
+        run: echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.13846066" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+          key: android
+      - name: Dipendenze del guscio Tauri
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Genera il progetto Android
+        working-directory: desktop
+        run: npx tauri android init --ci
+      - name: Firma Android (se il keystore è configurato)
+        id: firma
+        working-directory: desktop
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/anonymx-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/anonymx-release.jks" >> "$GITHUB_ENV"
+            node scripts/patch-android-signing.mjs src-tauri/gen/android/app/build.gradle.kts
+            echo "debug=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "debug=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Compila l'APK
+        working-directory: desktop
+        run: |
+          if [ "${{ steps.firma.outputs.debug }}" = "true" ]; then
+            npx tauri android build --apk --debug --ci
+          else
+            npx tauri android build --apk --ci
+          fi
+      - name: Prepara l'APK da allegare
+        id: apk
+        run: |
+          set -euo pipefail
+          APK=$(find desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::APK non trovato tra gli output della build"
+            exit 1
+          fi
+          VERSION=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
+          if [ "${{ steps.firma.outputs.debug }}" = "true" ]; then
+            NAME="AnonymX-${VERSION}-android-debug.apk"
+          else
+            NAME="AnonymX-${VERSION}-android.apk"
+          fi
+          cp "$APK" "$RUNNER_TEMP/$NAME"
+          echo "file=$RUNNER_TEMP/$NAME" >> "$GITHUB_OUTPUT"
+          echo "nome=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Allega l'APK alla release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ steps.apk.outputs.tag }}" "${{ steps.apk.outputs.file }}#${{ steps.apk.outputs.nome }}" --clobber
+          echo "APK allegato: ${{ steps.apk.outputs.nome }}"

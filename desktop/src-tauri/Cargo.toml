@@ -1,0 +1,29 @@
+[package]
+name = "anonymx-desktop"
+version = "0.3.0"
+description = "Guscio nativo per l'app AnonymX"
+authors = ["AnonymX"]
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/YoMamasDed/AnonymX"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+[lib]
+name = "anonymx_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

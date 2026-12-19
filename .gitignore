@@ -9,6 +9,8 @@ app-rs/target/
 app-rs/dist/.trunk-lock
 signaling-server/dist/
 signaling-worker/.wrangler/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
 
 # Segreti locali
 .env

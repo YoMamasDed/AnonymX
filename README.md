@@ -61,6 +61,7 @@ Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se
 | App (PWA) | **GitHub Pages** — <https://yomamasded.github.io/AnonymX/> | compilata e pubblicata dal workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) a ogni push su `main` |
 | Server di segnalazione | **Cloudflare Workers + Durable Objects** — `wss://anonymx-signaling.robloxhunter70.workers.dev` | sorgenti in [`signaling-worker/`](signaling-worker/README.md); una sola stanza in RAM, stesso protocollo v2 |
 | Alternativa self-hosted | Node.js + Caddy/coturn | sorgenti in [`signaling-server/`](signaling-server/README.md), guida in [`deploy/README.md`](deploy/README.md) |
+| Installer nativi | **GitHub Releases** (guscio Tauri in [`desktop/`](desktop)) | Windows `.exe`, Linux `.AppImage`/`.deb`, macOS `.dmg`, Android `.apk`; si costruiscono da un tag `v*` con [`.github/workflows/release.yml`](.github/workflows/release.yml) e su desktop si aggiornano da soli. Guida in [`docs/INSTALLER.md`](docs/INSTALLER.md) |
 
 L'app pubblicata è la **PWA TypeScript completa** (`app/`), con l'indirizzo del Worker Cloudflare come server predefinito (`VITE_ANONYMX_SERVER` in fase di build). Il server di segnalazione accetta l'upgrade WebSocket solo dall'origine `https://yomamasded.github.io` (`ANONYMX_ALLOWED_ORIGINS` in [`signaling-worker/wrangler.toml`](signaling-worker/wrangler.toml)).
 
@@ -98,10 +99,11 @@ In [`app-rs/`](app-rs/README.md) è in corso il porting del frontend in **Rust +
 | [`signaling-server/`](signaling-server/README.md) | Server di segnalazione per Node.js (WebSocket, solo RAM, dietro reverse proxy TLS) |
 | [`signaling-worker/`](signaling-worker/README.md) | Port del server di segnalazione su Cloudflare Workers + Durable Objects |
 | [`deploy/`](deploy/README.md) | Caddy, coturn, unità systemd, esempio di configurazione, guida di installazione |
+| [`desktop/`](desktop) | Guscio nativo Tauri v2 per Windows, Linux, macOS e Android: apre la PWA pubblicata e, su desktop, si aggiorna da GitHub Releases |
 | [`plugins/`](docs/PLUGIN.md) | Plugin di esempio (sorgenti e `.axplugin` già compilati) |
 | [`tools/`](tools) | Avvio locale, gateway di prova, compilatore di plugin, generatore di icone |
-| [`docs/`](docs) | [Architettura e limiti](docs/ARCHITETTURA.md), [guida dei plugin](docs/PLUGIN.md) |
-| [`.github/workflows/`](.github/workflows) | Pubblicazione automatica dell'app su GitHub Pages |
+| [`docs/`](docs) | [Architettura e limiti](docs/ARCHITETTURA.md), [guida dei plugin](docs/PLUGIN.md), [installer nativi](docs/INSTALLER.md) |
+| [`.github/workflows/`](.github/workflows) | Pubblicazione automatica dell'app su GitHub Pages e rilascio degli installer su tag `v*` |
 
 ### Protocollo di segnalazione (v2, in breve)
 
