@@ -9,10 +9,12 @@ import { InnerType, buildRequestBody, encodeInner, newId16 } from '../src/domain
 import { SignalCore } from '../src/core/signal';
 import { MemoryStorage } from '../src/core/storage';
 import {
+  allMessages,
   befriend,
   fakeJpeg,
   fakePng,
   forgeSend,
+  internals,
   makePeer,
   quiet,
   rawClient,
@@ -362,6 +364,25 @@ describe('ripristino della sessione', () => {
     expect(await textsIn(bob, alice.m.fingerprint)).toEqual(['prima', 'dopo']);
     expect(bob.m.listIncoming()).toHaveLength(0);
     expect(alice.m.listIncoming()).toHaveLength(0);
+  });
+
+  it('ripristino mentre una conferma è ancora in volo: le code si svuotano senza aspettare la scadenza', async () => {
+    const { alice, bob } = await pair();
+    const client = internals(bob.m).client!;
+    const realSend = client.send.bind(client);
+    client.send = () => true;
+    await alice.m.sendText(bob.m.fingerprint, 'prima');
+    await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).length === 1, 'prima');
+    await quiet(150);
+    client.send = realSend;
+    await alice.m.resyncContact(bob.m.fingerprint);
+    await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa', 8000);
+    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 8000);
+    const prima = (await allMessages(alice, bob.m.fingerprint)).find((m) => m.text === 'prima');
+    expect(prima?.status).toBe('failed');
+    await alice.m.sendText(bob.m.fingerprint, 'dopo');
+    await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).includes('dopo'), 'dopo');
+    expect(await textsIn(bob, alice.m.fingerprint)).toEqual(['prima', 'dopo']);
   });
 
   it('una richiesta di ripristino con un\'altra chiave Signal viene respinta con un avviso', async () => {

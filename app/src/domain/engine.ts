@@ -1692,6 +1692,7 @@ export class Messenger {
       base.lastResyncTs = req.ts;
     }
 
+    const stale = await this.staleSessionOps(base.id);
     const result = await this.signal.transaction(async (tx) => {
       await tx.startSession(base.id, bundle);
       const hi: AppMessage = { k: 'hi', name: this.profile.name, kind: this.kind, level: base.levelIGive };
@@ -1717,7 +1718,7 @@ export class Messenger {
         nextAt: now,
         type: 'msg',
       };
-      const ops: VaultOp[] = [{ table: 'outbox', id: item.mid, value: item }];
+      const ops: VaultOp[] = [{ table: 'outbox', id: item.mid, value: item }, ...stale.ops];
       if (!existing) {
         const { op } = this.append(base, {
           mid: newId16().text,
@@ -1731,6 +1732,7 @@ export class Messenger {
       ops.push({ table: 'contacts', id: base.id, value: base }, { table: 'req-in', id: req.id, delete: true });
       return { result: item, ops };
     });
+    for (const id of stale.ids) this.outbox.delete(id);
     this.outbox.set(result.mid, result);
     this.contacts.set(base.id, base);
     this.incoming.delete(req.id);
@@ -1740,6 +1742,16 @@ export class Messenger {
     this.emit({ type: 'contacts' });
     this.emit({ type: 'requests' });
     this.emit({ type: 'messages', contactId: base.id });
+  }
+
+  private async staleSessionOps(contactId: string): Promise<{ ops: VaultOp[]; ids: string[] }> {
+    const items = [...this.outbox.values()].filter((i) => i.to === contactId && i.type !== 'req');
+    const ops: VaultOp[] = [];
+    for (const i of items) {
+      ops.push({ table: 'outbox', id: i.mid, delete: true });
+      if (typeof i.ref === 'number') await this.setMessageStatus(contactId, i.ref, 'failed', ops);
+    }
+    return { ops, ids: items.map((i) => i.mid) };
   }
 
   private async dropOutgoing(out: OutgoingRequest): Promise<void> {
@@ -1773,6 +1785,7 @@ export class Messenger {
 
     const existing = this.contacts.get(senderFp);
     const now = this.now();
+    const stale = await this.staleSessionOps(senderFp);
     let next: Contact;
     try {
       next = await this.signal.transaction(async (tx) => {
@@ -1817,6 +1830,7 @@ export class Messenger {
         const ops: VaultOp[] = [
           { table: 'req-out', id: req.reqId, delete: true },
           { table: 'outbox', id: req.reqId, delete: true },
+          ...stale.ops,
         ];
         if (!existing) {
           const { op } = this.append(c, {
@@ -1835,6 +1849,7 @@ export class Messenger {
     } catch {
  return;
     }
+    for (const id of stale.ids) this.outbox.delete(id);
     this.contacts.set(senderFp, next);
     this.incoming.delete(senderFp);
     this.outgoing.delete(req.reqId);
