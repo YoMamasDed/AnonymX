@@ -85,7 +85,7 @@ export function PrivacySettings() {
           <div class="callout callout-warn">
             <Icon name="alert" size={18} />
             <div>
-              Da browser non è possibile bloccare gli screenshot: questa opzione copre solo le anteprime.
+              Da browser non è possibile bloccare gli screenshot: questa opzione copre solo le anteprime. Nell'app nativa per Android e negli installer desktop per Windows e macOS lo schermo è protetto da screenshot e registrazioni.
             </div>
           </div>
         </div>

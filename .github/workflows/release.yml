@@ -170,6 +170,9 @@ jobs:
       - name: Genera il progetto Android
         working-directory: desktop
         run: npx tauri android init --ci
+      - name: Blocca screenshot e registrazioni schermo (FLAG_SECURE)
+        working-directory: desktop
+        run: node scripts/patch-android-secure.mjs src-tauri/gen/android
       - name: Firma Android (se il keystore è configurato)
         id: firma
         working-directory: desktop

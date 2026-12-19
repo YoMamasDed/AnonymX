@@ -6,6 +6,7 @@ import { Badge, Button, copyText } from '../components';
 import { Icon } from '../icons';
 import {
   formatCodeFence,
+  isCppLanguage,
   isJsonLanguage,
   isRunnableLanguage,
   isTsLanguage,
@@ -15,7 +16,7 @@ import {
   type SandboxResult,
 } from '../sandbox';
 import { notify } from '../state';
-import { HighlightedCode } from './CodeViewer';
+import { CppStdinField, HighlightedCode, needsCppStdin } from './CodeViewer';
 
 export interface CodeFileDraft {
   name: string;
@@ -30,13 +31,13 @@ function sendModeHint(lang: string): string {
 }
 
 function runLabel(lang: string): string {
-  if (isTsLanguage(lang)) return 'Compila ed esegui';
+  if (isTsLanguage(lang) || isCppLanguage(lang)) return 'Compila ed esegui';
   if (isJsonLanguage(lang)) return 'Valida JSON';
   return 'Esegui';
 }
 
 function busyLabel(lang: string): string {
-  if (isTsLanguage(lang)) return 'Compilo…';
+  if (isTsLanguage(lang) || isCppLanguage(lang)) return 'Compilo…';
   if (isJsonLanguage(lang)) return 'Controllo…';
   return 'Eseguo…';
 }
@@ -44,14 +45,16 @@ function busyLabel(lang: string): string {
 export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState<SandboxResult | null>(null);
+  const [stdin, setStdin] = useState('');
   const runnable = isRunnableLanguage(lang);
+  const asksStdin = needsCppStdin(code, lang);
 
   const run = async (e: Event) => {
     e.stopPropagation();
     if (running) return;
     setRunning(true);
     try {
-      setOutput(await runClosedCodeSandbox(code, lang));
+      setOutput(await runClosedCodeSandbox(code, lang, stdin));
     } finally {
       setRunning(false);
     }
@@ -85,6 +88,8 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
       </div>
 
       <pre class="term-code"><code><HighlightedCode code={code} lang={lang} /></code></pre>
+
+      {asksStdin ? <CppStdinField value={stdin} onInput={setStdin} /> : null}
 
       {output ? (
         <div class="term-out">
@@ -167,6 +172,7 @@ export function CodeShareModal({
   const [fileTouched, setFileTouched] = useState(false);
   const [preview, setPreview] = useState<SandboxResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [stdin, setStdin] = useState('');
 
   const canFile = Boolean(onSendFile) && canFiles;
   const fileMode = mode === 'file' && canFile;
@@ -182,7 +188,7 @@ export function CodeShareModal({
     if (!code.trim() || running) return;
     setRunning(true);
     try {
-      setPreview(await runClosedCodeSandbox(code, lang));
+      setPreview(await runClosedCodeSandbox(code, lang, stdin));
     } finally {
       setRunning(false);
     }
@@ -209,7 +215,7 @@ export function CodeShareModal({
           <Badge tone="ok">Isolato</Badge>
         </div>
         <p class="small muted">
-          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato: JavaScript, TypeScript e JSON vengono
+          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato: JavaScript, TypeScript, C++ e JSON vengono
           compilati o controllati ed eseguiti nella sandbox isolata del browser, senza rete né accesso al dispositivo, e anche la Shell gira in una
           sandbox chiusa; come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
         </p>
@@ -294,6 +300,8 @@ export function CodeShareModal({
             autocapitalize="off"
           />
         </div>
+
+        {!fileMode && needsCppStdin(code, lang) ? <CppStdinField value={stdin} onInput={setStdin} /> : null}
 
         {preview ? (
           <div class="term-out">

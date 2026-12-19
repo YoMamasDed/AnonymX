@@ -6,12 +6,14 @@ import { render } from 'preact';
 
 import { App } from './ui/App';
 import { installPrivacyGuards } from './ui/privacy';
+import { installRingUnlock } from './ui/ring';
 import { askServiceWorkerToPurge, setupPwa } from './ui/pwa';
 import { notify, purgeExpiredAccounts, theme } from './ui/state';
 import { applyTheme } from './ui/theme';
 
 applyTheme(theme.value);
 installPrivacyGuards();
+installRingUnlock();
 const purge = () => void purgeExpiredAccounts().catch(() => undefined);
 purge();
 setInterval(purge, 3600_000);

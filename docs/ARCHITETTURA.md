@@ -280,7 +280,7 @@ Sul client: coda massima di buste in elaborazione (256; oltre, si scartano e il 
 ## 11. Interfaccia di privacy
 
 - **Tenda di privacy**: copre l'interfaccia quando l'app esce dal primo piano (modalità: mai, quando va in secondo piano, anche quando la finestra perde il focus), così l'anteprima nelle app recenti non mostra le chat.
-- **Blocco degli screenshot**: **non è possibile** da una PWA (non esiste l'equivalente di `FLAG_SECURE`). La tenda riduce l'esposizione, non la elimina. Un blocco reale richiederebbe un contenitore Android nativo, che questa versione non include (§13).
+- **Blocco degli screenshot**: **non è possibile** da una PWA (non esiste l'equivalente di `FLAG_SECURE`): lì la tenda riduce l'esposizione, non la elimina. Negli installer nativi (cartella `desktop/`, guscio Tauri) lo schermo è protetto: `contentProtected` nella finestra Tauri su Windows e macOS, `FLAG_SECURE` aggiunto a `MainActivity` su Android dallo script `desktop/scripts/patch-android-secure.mjs` durante la build. Su Linux il blocco non è supportato. Il guscio non è stato provato su dispositivi reali: la protezione effettiva va verificata sul campo.
 - **Foto «una sola volta»** (stile WhatsApp): si inviano dal menu allegati scegliendo «Foto una sola volta» (solo immagini, una per volta, flag `once` nell'offerta). Non si scaricano né si mostrano da sole: partono solo con un tocco esplicito su «Apri una sola volta»; alla chiusura dell'anteprima il contenuto viene cancellato dall'archivio locale (`state: 'viewed'`), non si può più riaprire né salvare, e una ricevuta cifrata `{k:'viewed'}` dice al mittente di cancellare la sua copia (ritrasmessa finché non viene confermata). È una **cortesia**, non una protezione DRM: un client modificato può salvare il contenuto prima di eliminarlo, gli screenshot di sistema non sono bloccati e chi apre la foto può comunque fotografare lo schermo con un altro apparecchio.
 - **Tema**: nero con accento arancione `#FF6600` per impostazione, interamente personalizzabile (colori con selettore HSV integrato e campioni rapidi, raggio, scala dei caratteri, densità).
 - **Primo avvio**: un avviso con i limiti principali, da accettare prima di usare l'app.
@@ -304,7 +304,7 @@ Per installare e verificare: `deploy/README.md`. Per provare in locale con un co
 |---|---|---|
 | App nativa (Flutter o Kotlin) | **PWA installabile** | un'unica base di codice per Android e PC, senza SDK né emulatori |
 | libsignal ufficiale | **Port TypeScript non ufficiale** | utilizzabile da una PWA senza binding nativi; **senza audit**, vedi §4 |
-| Blocco screenshot e vista multitasking oscurata | **Tenda di privacy**; nessun blocco reale | un'app web non può impostare `FLAG_SECURE` |
+| Blocco screenshot e vista multitasking oscurata | **Tenda di privacy** nella PWA; `contentProtected` (Windows/macOS) e `FLAG_SECURE` (Android) negli installer nativi Tauri | un'app web non può impostare `FLAG_SECURE`; su Linux il blocco nativo non è supportato |
 | Foto «visualizzabili una volta» | **Foto «una sola volta»**: niente auto-scaricamento, apertura singola, cancellazione locale e ricevuta al mittente | è una cortesia, non un blocco tecnico |
 | Presenza deducibile dall'esito di un invio | **Scarto silenzioso** degli invii non consegnabili; il mittente ritrasmette fino all'ack cifrato | il server vede comunque le connessioni |
 | Foto, video e chiamate verso un «Amico» senza TURN | **Errore esplicito** di default; **collegamento diretto facoltativo** (Impostazioni → Privacy) | l'utente decide se accettare che l'altro veda il proprio IP |
@@ -312,7 +312,7 @@ Per installare e verificare: `deploy/README.md`. Per provare in locale con un co
 | Chiamate | **Solo vocali** | perimetro della versione |
 | Server di segnalazione zero-log | **Sì, con i limiti di §8** | |
 
-Un blocco degli screenshot reale richiederebbe di incapsulare la PWA in un contenitore Android nativo (TWA o Capacitor) con `FLAG_SECURE` attivo: AnonymX non lo include.
+Il blocco reale degli screenshot nella PWA richiederebbe un contenitore nativo: AnonymX lo offre solo tramite il guscio Tauri in `desktop/` (non nella PWA da browser), con `FLAG_SECURE` su Android e `contentProtected` su Windows e macOS.
 
 ---
 
@@ -342,7 +342,7 @@ Un blocco degli screenshot reale richiederebbe di incapsulare la PWA in un conte
 5. **Collegamento diretto P2P di default**: allegati e chiamate non passano da server relay, ma in diretto l'altra persona può vedere il tuo IP. Se attivi «Nascondi il tuo IP con un relay» in Impostazioni → Privacy, il traffico con gli Amici passa dal relay TURN del server (se configurato), che vede gli IP di entrambi ma non il contenuto.
 6. Tra **Amici Fidati** il collegamento è diretto e ognuno vede l'IP dell'altro; il browser può esporre indirizzi locali (mDNS/STUN).
 7. **Nessun gruppo**, nessun video, nessun QR.
-8. **Nessun blocco reale degli screenshot** (solo la tenda di privacy); le foto «una sola volta» spariscono dopo l'apertura ma non impediscono screenshot, salvataggi da client modificati o foto con un altro apparecchio.
+8. **Blocco degli screenshot solo negli installer nativi** (Android, Windows e macOS; non da browser né su Linux) e non verificato su dispositivi reali; nella PWA resta solo la tenda di privacy. Le foto «una sola volta» spariscono dopo l'apertura ma non impediscono screenshot, salvataggi da client modificati o foto con un altro apparecchio.
 9. **Port non ufficiale e non verificato** del protocollo Signal (§4).
 10. **Il browser non permette il *channel binding* TLS**: l'audience non protegge da chi termina TLS al posto del server giusto.
 11. **HTTPS obbligatorio** (tranne `localhost`); il proxy non deve registrare gli IP e deve essere configurato con `ANONYMX_TRUST_PROXY=true`.

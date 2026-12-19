@@ -9,7 +9,7 @@ export interface SandboxLine {
 
 export type SandboxPhase = 'compile' | 'run';
 
-export type ClosedSandboxLang = 'js' | 'ts' | 'json';
+export type ClosedSandboxLang = 'js' | 'ts' | 'json' | 'cpp';
 
 export interface SandboxResult {
   ok: boolean;
@@ -74,10 +74,16 @@ export function isJsonLanguage(lang: string): boolean {
   return lang.toLowerCase() === 'json';
 }
 
+export function isCppLanguage(lang: string): boolean {
+  const l = lang.toLowerCase();
+  return l === 'cpp' || l === 'c++' || l === 'cc' || l === 'cxx' || l === 'hpp' || l === 'hh' || l === 'hxx' || l === 'cplusplus';
+}
+
 export function closedSandboxLang(lang: string): ClosedSandboxLang | null {
   if (isJsLanguage(lang)) return 'js';
   if (isTsLanguage(lang)) return 'ts';
   if (isJsonLanguage(lang)) return 'json';
+  if (isCppLanguage(lang)) return 'cpp';
   return null;
 }
 
@@ -93,9 +99,9 @@ export function sandboxHeadline(res: SandboxResult, lang: string): string {
   return res.ok ? 'Risultato sandbox' : 'Errore sandbox';
 }
 
-export function runClosedCodeSandbox(code: string, lang: string): Promise<SandboxResult> {
+export function runClosedCodeSandbox(code: string, lang: string, stdin = ''): Promise<SandboxResult> {
   if (closedSandboxLang(lang) === null && isShellLanguage(lang)) return Promise.resolve(runClosedShellSandbox(code));
-  return runClosedJsSandbox(code, 2000, lang);
+  return runClosedJsSandbox(code, 2000, lang, stdin);
 }
 
 function randomToken(): string {
@@ -104,10 +110,11 @@ function randomToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js'): Promise<SandboxResult> {
+export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', stdin = ''): Promise<SandboxResult> {
   const started = performance.now();
   const kind: ClosedSandboxLang = closedSandboxLang(lang) ?? 'js';
-  const limit = kind === 'ts' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
+  const limit = kind === 'ts' || kind === 'cpp' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
+  const input = String(stdin ?? '').slice(0, 4000);
   return new Promise((resolve) => {
     if (typeof document === 'undefined') {
       resolve({ ok: false, lines: [], result: null, error: 'Sandbox non disponibile in questo ambiente.', durationMs: 0 });
@@ -153,6 +160,7 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js'):
             lang: kind,
             libsUrl: TS_LIBS_URL,
             compilerUrl: TS_COMPILER_URL,
+            stdin: input,
           },
           '*',
         );

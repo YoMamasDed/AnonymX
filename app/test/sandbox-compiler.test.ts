@@ -31,9 +31,10 @@ function tsLibsBundle(): string {
 }
 
 function runSandbox(
-  lang: 'js' | 'ts' | 'json',
+  lang: 'js' | 'ts' | 'json' | 'cpp',
   code: string,
   waitMs = 40000,
+  stdin = '',
 ): Promise<{ msg: WireMessage; loaded: string[] }> {
   const token = 'a'.repeat(32);
   return new Promise((resolve, reject) => {
@@ -84,7 +85,7 @@ function runSandbox(
       for (const fn of listeners.message ?? []) fn({ source: sandbox.parent, data });
     };
 
-    fire({ token, code, lang, libsUrl: './ts/ts-libs.js', compilerUrl: './ts/typescript.js' });
+    fire({ token, code, lang, stdin, libsUrl: './ts/ts-libs.js', compilerUrl: './ts/typescript.js' });
   });
 }
 
@@ -151,6 +152,94 @@ describe('compilatore isolato nella sandbox', () => {
     const bad = await runSandbox('json', '{"a": }');
     expect(bad.msg.ok).toBe(false);
     expect(bad.msg.error).toContain('JSON non valido');
+  });
+
+  it('compila ed esegue C++ con cout, cin, cicli, funzioni e stringhe', async () => {
+    const code = [
+      '#include <iostream>',
+      '#include <string>',
+      'using namespace std;',
+      'int doppio(int n) { return n * 2; }',
+      'int main() {',
+      '    string parola;',
+      '    int n;',
+      '    cin >> parola >> n;',
+      '    cout << parola << " " << doppio(n) << endl;',
+      '    int somma = 0;',
+      '    for (int i = 1; i <= n; i++) { if (i % 2 == 0) { somma += i; } }',
+      '    cout << "somma=" << somma << " " << (somma > 2 ? "grande" : "piccolo") << endl;',
+      '    return 0;',
+      '}',
+    ].join('\n');
+    const { msg, loaded } = await runSandbox('cpp', code, 40000, 'ciao 5');
+    expect(msg.error).toBeNull();
+    expect(msg.ok).toBe(true);
+    expect(msg.phase).toBe('run');
+    expect(loaded).toEqual([]);
+    expect(textOf(msg)).toContain('C++ compilato in JavaScript');
+    expect(textOf(msg)).toContain('ciao 10');
+    expect(textOf(msg)).toContain('somma=6 grande');
+  });
+
+  it('esegue il programma C++ con due stringhe lette da cin', async () => {
+    const code = [
+      '#include <iostream>',
+      '#include <string>',
+      'using namespace std;',
+      'int main() {',
+      '    string a, b;',
+      '    cin >> a;',
+      '    cin >> b;',
+      '    if (a == b) {',
+      '        cout << "Password impostata con successo!" << endl;',
+      '    } else {',
+      '        cout << "La password non corrisponde, riprova." << endl;',
+      '    }',
+      '    return 0;',
+      '}',
+    ].join('\n');
+    const ok = await runSandbox('cpp', code, 40000, 'segreta segreta');
+    expect(ok.msg.ok).toBe(true);
+    expect(textOf(ok.msg)).toContain('Password impostata con successo!');
+    const bad = await runSandbox('cpp', code, 40000, 'segreta altra');
+    expect(bad.msg.ok).toBe(true);
+    expect(textOf(bad.msg)).toContain('La password non corrisponde, riprova.');
+  });
+
+  it('riporta gli errori C++ con riga e colonna e rifiuta i costrutti non supportati', async () => {
+    const syntax = ['#include <iostream>', 'int main() {', '    cout << "x" << endl', '    return 0;', '}'].join('\n');
+    const bad = await runSandbox('cpp', syntax);
+    expect(bad.msg.ok).toBe(false);
+    expect(bad.msg.phase).toBe('compile');
+    expect(bad.msg.error).toContain('Compilazione C++ non riuscita');
+    expect(textOf(bad.msg)).toMatch(/main\.cpp:4:\d+ errore: atteso ';'/);
+
+    const noMain = await runSandbox('cpp', 'int foo() { return 1; }');
+    expect(noMain.msg.ok).toBe(false);
+    expect(noMain.msg.phase).toBe('compile');
+    expect(textOf(noMain.msg)).toMatch(/main\.cpp:1:\d+ errore: manca la funzione main\(\)/);
+
+    const unsupported = await runSandbox('cpp', 'int main() { switch (1) { } return 0; }');
+    expect(unsupported.msg.ok).toBe(false);
+    expect(unsupported.msg.phase).toBe('compile');
+    expect(textOf(unsupported.msg)).toContain("'switch' non è supportato nella sandbox C++");
+  });
+
+  it('chiede i dati per cin quando l’input finisce e blocca le chiamate di sistema', async () => {
+    const needsInput = 'int main() { int a; cin >> a; cout << a << endl; return 0; }';
+    const missing = await runSandbox('cpp', needsInput);
+    expect(missing.msg.ok).toBe(false);
+    expect(missing.msg.phase).toBe('run');
+    expect(missing.msg.error).toContain('Input esaurito');
+    expect(missing.msg.error).toContain('dati per cin');
+    const given = await runSandbox('cpp', needsInput, 40000, '7');
+    expect(given.msg.ok).toBe(true);
+    expect(textOf(given.msg)).toContain('7');
+
+    const sys = await runSandbox('cpp', 'int main() { system("echo ciao"); return 0; }');
+    expect(sys.msg.ok).toBe(false);
+    expect(sys.msg.phase).toBe('run');
+    expect(sys.msg.error).toContain('system is not defined');
   });
 
   it('rifiuta token corti, fonti estranee e codice oltre il limite', () => {

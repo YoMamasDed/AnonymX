@@ -1,6 +1,6 @@
 # Installer nativi (guscio Tauri)
 
-AnonymX resta una PWA: gli installer non contengono l'app, sono un **guscio nativo** (Tauri v2, cartella [`desktop/`](../desktop)) che apre l'app pubblicata su <https://yomamasded.github.io/AnonymX/> in una finestra sua, con icona, nome e aggiornamenti automatici. Dentro vale tutto quello che vale per la PWA: cifratura end-to-end, archivio locale nel webview, service worker, e le stesse limitazioni (per esempio niente blocco reale degli screenshot).
+AnonymX resta una PWA: gli installer non contengono l'app, sono un **guscio nativo** (Tauri v2, cartella [`desktop/`](../desktop)) che apre l'app pubblicata su <https://yomamasded.github.io/AnonymX/> in una finestra sua, con icona, nome e aggiornamenti automatici. Dentro vale tutto quello che vale per la PWA: cifratura end-to-end, archivio locale nel webview, service worker, e le stesse limitazioni, con un'eccezione: gli installer proteggono lo schermo da screenshot e registrazioni (`contentProtected` nella finestra Tauri su Windows e macOS, `FLAG_SECURE` su Android); su Linux il blocco non è supportato.
 
 | Sistema | File prodotto | Aggiornamento automatico |
 |---|---|---|
@@ -123,4 +123,4 @@ La build locale senza `TAURI_SIGNING_PRIVATE_KEY` non firma gli artefatti dell'u
 - **Primo avvio con internet**: il guscio carica la PWA da GitHub Pages; dopo la prima visita il service worker la tiene anche offline. La pagina locale di avvio rimanda subito all'indirizzo pubblicato.
 - **Microfono**: le chiamate vocali usano il microfono del webview. Su Windows e macOS il sistema chiede il permesso; su Linux il permesso dipende dalla versione di WebKitGTK. Se il permesso non arriva, la chiamata resta senza audio.
 - **Android non si auto-aggiorna**: l'updater di Tauri non supporta i dispositivi mobili. Si scarica il nuovo APK dalla release; se è firmato con lo stesso keystore si installa sopra, altrimenti bisogna disinstallare (e un account ospite va perso).
-- **Nessun test su dispositivi reali in questo repository**: gli installer sono costruiti dalla CI; il collaudo su PC e telefoni veri spetta a chi pubblica la release. Il guscio non aggiunge permessi oltre a quelli della PWA (per esempio non include un blocco screenshot nativo: per quello servirebbe codice Android/iOS dedicato).
+- **Nessun test su dispositivi reali in questo repository**: gli installer sono costruiti dalla CI; il collaudo su PC e telefoni veri spetta a chi pubblica la release. Il blocco screenshot nativo (`contentProtected` su Windows e macOS, `FLAG_SECURE` su Android, aggiunto dallo script `desktop/scripts/patch-android-secure.mjs`) non è stato verificato su dispositivi reali: controlla che screenshot e registrazioni risultino neri o rifiutati prima di considerarlo affidabile.

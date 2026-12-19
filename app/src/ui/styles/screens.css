@@ -367,6 +367,7 @@
   display: flex;
   flex-direction: column;
   max-width: min(82%, 600px);
+  min-width: 0;
 }
 .msg-out {
   align-self: flex-end;
@@ -385,6 +386,8 @@
   word-break: break-word;
   text-align: left;
   cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
 }
 .msg-out .bubble {
   background: var(--accent);
@@ -2003,6 +2006,8 @@ button.list-item:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 .rich-msg-text {
   white-space: pre-wrap;
@@ -2015,7 +2020,10 @@ button.list-item:hover:not(:disabled) {
   color: #e6edf3;
   overflow: hidden;
   text-align: left;
-  min-width: min(260px, 72vw);
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
 }
 .term-head {
   display: flex;
@@ -2069,6 +2077,48 @@ button.list-item:hover:not(:disabled) {
   overflow-x: auto;
   max-height: 280px;
   white-space: pre;
+}
+.term-stdin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #10141a;
+  font-size: 0.76rem;
+  color: #c7d2de;
+}
+.term-stdin-label {
+  flex: none;
+  font-weight: 600;
+  color: #ff8a3d;
+}
+.term-stdin-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #06080a;
+  color: #e6edf3;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+.term-stdin-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.code-main .term-stdin {
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.code-main .term-stdin-input {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--border);
 }
 .term-out {
   border-top: 1px solid rgba(255, 255, 255, 0.1);

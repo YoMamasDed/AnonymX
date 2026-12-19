@@ -5,7 +5,7 @@ import { languageForFile, languageLabel } from '../code-languages';
 import { Badge, Spinner, copyText } from '../components';
 import { formatBytes } from '../format';
 import { Icon } from '../icons';
-import { isRunnableLanguage, runClosedCodeSandbox, sandboxHeadline, type SandboxResult } from '../sandbox';
+import { isCppLanguage, isRunnableLanguage, runClosedCodeSandbox, sandboxHeadline, type SandboxResult } from '../sandbox';
 import { notify } from '../state';
 import { buildFileTree, type TreeNode } from '../zip';
 
@@ -32,6 +32,30 @@ export function HighlightedCode({ code, lang }: { code: string; lang: string }) 
         ),
       )}
     </>
+  );
+}
+
+export function needsCppStdin(code: string, lang: string): boolean {
+  return isCppLanguage(lang) && /\bcin\b/.test(code);
+}
+
+export function CppStdinField({ value, onInput }: { value: string; onInput: (value: string) => void }) {
+  return (
+    <label class="term-stdin">
+      <span class="term-stdin-label">Dati per cin</span>
+      <input
+        class="term-stdin-input"
+        type="text"
+        value={value}
+        maxLength={4000}
+        placeholder="Valori separati da spazio, nell'ordine in cui li chiede il programma"
+        spellcheck={false}
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        onInput={(e) => onInput((e.target as HTMLInputElement).value)}
+      />
+    </label>
   );
 }
 
@@ -99,6 +123,7 @@ export function CodeViewer({
   const [file, setFile] = useState<{ loading: boolean; text: string | null; failed: boolean }>({ loading: true, text: null, failed: false });
   const [output, setOutput] = useState<SandboxResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [stdin, setStdin] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -175,11 +200,12 @@ export function CodeViewer({
     if (text === null || running || !runnable) return;
     setRunning(true);
     try {
-      setOutput(await runClosedCodeSandbox(text, lang));
+      setOutput(await runClosedCodeSandbox(text, lang, stdin));
     } finally {
       setRunning(false);
     }
   };
+  const asksStdin = text !== null && needsCppStdin(text, lang);
 
   const toggleDir = (path: string) => {
     setCollapsed((prev) => {
@@ -251,6 +277,8 @@ export function CodeViewer({
               </span>
             ) : null}
           </div>
+
+          {asksStdin ? <CppStdinField value={stdin} onInput={setStdin} /> : null}
 
           {file.loading ? (
             <div class="code-state" role="status">

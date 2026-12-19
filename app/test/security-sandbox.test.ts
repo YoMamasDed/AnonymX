@@ -77,16 +77,25 @@ describe('hardening sicurezza e sandbox chiusa', () => {
     }
   });
 
-  it('JavaScript, TypeScript e JSON usano la sandbox isolata; Shell resta la mini-shell virtuale', () => {
+  it('JavaScript, TypeScript, C++ e JSON usano la sandbox isolata; Shell resta la mini-shell virtuale', () => {
     expect(closedSandboxLang('js')).toBe('js');
     expect(closedSandboxLang('javascript')).toBe('js');
     expect(closedSandboxLang('ts')).toBe('ts');
     expect(closedSandboxLang('TypeScript')).toBe('ts');
     expect(closedSandboxLang('json')).toBe('json');
+    expect(closedSandboxLang('cpp')).toBe('cpp');
+    expect(closedSandboxLang('c++')).toBe('cpp');
+    expect(closedSandboxLang('CXX')).toBe('cpp');
+    expect(closedSandboxLang('hpp')).toBe('cpp');
     expect(closedSandboxLang('python')).toBeNull();
     expect(closedSandboxLang('bash')).toBeNull();
-    for (const lang of ['js', 'ts', 'typescript', 'json', 'sh', 'bash']) expect(isRunnableLanguage(lang)).toBe(true);
-    for (const lang of ['python', 'rust', 'text', 'html']) expect(isRunnableLanguage(lang)).toBe(false);
+    for (const lang of ['js', 'ts', 'typescript', 'json', 'cpp', 'c++', 'cc', 'cxx', 'hpp', 'hh', 'sh', 'bash']) {
+      expect(isRunnableLanguage(lang)).toBe(true);
+    }
+    for (const lang of ['python', 'java', 'rust', 'text', 'html', 'c']) expect(isRunnableLanguage(lang)).toBe(false);
+    expect(sandboxHeadline({ lines: [], durationMs: 5, ok: false, result: null, error: 'x', phase: 'compile' }, 'cpp')).toBe(
+      'Errore di compilazione',
+    );
     expect(TS_LIBS_URL).toBe('./ts/ts-libs.js');
     expect(TS_COMPILER_URL).toBe('./ts/typescript.js');
 

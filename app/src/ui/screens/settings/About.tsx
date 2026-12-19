@@ -13,7 +13,7 @@ const LIMITS_TEXT: string[] = [
   'Allegati e chiamate vanno direttamente da dispositivo a dispositivo, senza passare da server relay. L\'altra persona può vedere il tuo IP (se vuoi nasconderlo agli Amici puoi attivare il relay in Impostazioni → Privacy).',
   'Chiamate solo vocali. Su telefono il microfono può spegnersi se l\'app va in secondo piano.',
   'Le foto vengono ripulite dai metadati prima dell\'invio; video e file no.',
-  'Da browser non si possono bloccare gli screenshot. Le foto «una sola volta» spariscono dopo l\'apertura, ma non impediscono di salvare lo schermo.',
+  'Da browser non si possono bloccare gli screenshot; nell\'app nativa per Android e negli installer desktop per Windows e macOS lo schermo è protetto da screenshot e registrazioni. Le foto «una sola volta» spariscono dopo l\'apertura, ma non impediscono di salvare lo schermo.',
   'I gruppi cifrati funzionano con canali multipli, ruoli, sondaggi, reazioni e risposte. Tutto viene cifrato direttamente verso ogni membro: il server non sa nemmeno che il gruppo esiste.',
   'La cifratura usa un\'implementazione non ufficiale del protocollo Signal senza audit esterno: progetto sperimentale, non adatto a dati critici.',
   'Non c\'è recupero della password: se la perdi, account e chat non si possono recuperare.',

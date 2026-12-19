@@ -52,6 +52,16 @@ export function CallBar() {
     if (stream) void el.play().catch(() => undefined);
   }, [info]);
 
+  const outRinging = !!info && info.dir === 'out' && (info.state === 'calling' || info.state === 'ringing');
+  const sid = info?.sid;
+
+  useEffect(() => {
+    if (!outRinging) return;
+    const ring = new Ringtone('ringback');
+    ring.start();
+    return () => ring.stop();
+  }, [outRinging, sid]);
+
   if (!info || !contact || (info.dir === 'in' && info.state === 'ringing')) return null;
   const name = contactName(contact);
   return (
@@ -85,7 +95,7 @@ export function IncomingCall() {
 
   useEffect(() => {
     if (!incoming) return;
-    const ring = new Ringtone();
+    const ring = new Ringtone('incoming');
     ring.start();
     return () => ring.stop();
   }, [incoming, sid]);
