@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 
+import { FENCE_LANG_CHOICES, fileNameFor, languageLabel, sanitizeCodeFileName, specForLang } from '../code-languages';
 import { Badge, Button, copyText } from '../components';
 import { Icon } from '../icons';
 import {
@@ -13,15 +14,19 @@ import {
   type SandboxResult,
 } from '../sandbox';
 import { notify } from '../state';
+import { HighlightedCode } from './CodeViewer';
 
-const LANGUAGES = [
-  { id: 'js', label: 'JavaScript (closed sandbox)' },
-  { id: 'bash', label: 'Terminal / Shell (virtual sandbox)' },
-  { id: 'json', label: 'JSON' },
-  { id: 'python', label: 'Python (read-only)' },
-  { id: 'sql', label: 'SQL (read-only)' },
-  { id: 'text', label: 'Plain terminal output' },
-] as const;
+export interface CodeFileDraft {
+  name: string;
+  mime: string;
+  content: string;
+}
+
+function sendModeHint(lang: string): string {
+  if (lang === 'text') return 'Testo semplice';
+  const label = languageLabel(lang);
+  return isRunnableLanguage(lang) ? `${label} · eseguibile nella sandbox` : label;
+}
 
 export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
   const [running, setRunning] = useState(false);
@@ -67,9 +72,7 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
         </span>
       </div>
 
-      <pre class="term-code">
-        <code>{code}</code>
-      </pre>
+      <pre class="term-code"><code><HighlightedCode code={code} lang={lang} /></code></pre>
 
       {output ? (
         <div class="term-out">
@@ -136,15 +139,32 @@ export function RichMessageText({
 
 export function CodeShareModal({
   onSend,
+  onSendFile,
+  canFiles = false,
   onClose,
 }: {
   onSend: (formattedMessage: string) => void;
+  onSendFile?: (file: CodeFileDraft) => void;
+  canFiles?: boolean;
   onClose: () => void;
 }) {
   const [lang, setLang] = useState<string>('js');
   const [code, setCode] = useState('');
+  const [mode, setMode] = useState<'message' | 'file'>('message');
+  const [fileName, setFileName] = useState('main.js');
+  const [fileTouched, setFileTouched] = useState(false);
   const [preview, setPreview] = useState<SandboxResult | null>(null);
   const [running, setRunning] = useState(false);
+
+  const canFile = Boolean(onSendFile) && canFiles;
+  const fileMode = mode === 'file' && canFile;
+  const effectiveName = sanitizeCodeFileName(fileName, lang);
+
+  const changeLang = (value: string) => {
+    setLang(value);
+    setPreview(null);
+    if (!fileTouched) setFileName(fileNameFor(value));
+  };
 
   const testRun = async () => {
     if (!code.trim() || running) return;
@@ -159,40 +179,97 @@ export function CodeShareModal({
 
   const submit = () => {
     if (!code.trim()) return;
-    onSend(formatCodeFence(lang, code));
+    if (fileMode && onSendFile) {
+      onSendFile({ name: effectiveName, mime: specForLang(lang)?.mime ?? 'text/plain', content: code });
+    } else {
+      onSend(formatCodeFence(lang, code));
+    }
     onClose();
   };
 
   return (
-    <div class="backdrop" role="dialog" aria-modal="true" aria-label="Share code in closed terminal" onClick={onClose}>
+    <div class="backdrop" role="dialog" aria-modal="true" aria-label="Condividi codice" onClick={onClose}>
       <div class="dialog term-dialog" onClick={(e) => e.stopPropagation()}>
         <div class="row" style={{ justifyContent: 'space-between' }}>
           <div class="row" style={{ gap: '8px' }}>
-            <Icon name="terminal" size={18} />
-            <h2 style={{ fontSize: '1.05rem', margin: 0 }}>Closed Terminal Code</h2>
+            <Icon name="code" size={18} />
+            <h2 style={{ fontSize: '1.05rem', margin: 0 }}>Condividi codice</h2>
           </div>
-          <Badge tone="ok">Isolated</Badge>
+          <Badge tone="ok">Isolato</Badge>
         </div>
         <p class="small muted">
-          Code shared here runs only inside a sealed iframe sandbox (no network, no cookies, no vault access, 2s timeout).
+          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato (JavaScript e Shell possono girare nella
+          sandbox chiusa); come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
         </p>
+
+        <div class="code-mode" role="group" aria-label="Come inviare il codice">
+          <button
+            type="button"
+            class={`code-mode-btn${!fileMode ? ' is-active' : ''}`}
+            aria-pressed={!fileMode}
+            onClick={() => setMode('message')}
+          >
+            <Icon name="terminal" size={15} /> Messaggio
+          </button>
+          <button
+            type="button"
+            class={`code-mode-btn${fileMode ? ' is-active' : ''}`}
+            aria-pressed={fileMode}
+            disabled={!canFile}
+            onClick={() => setMode('file')}
+          >
+            <Icon name="file" size={15} /> File di codice
+          </button>
+        </div>
+        {!canFile ? (
+          <p class="small muted">
+            {onSendFile
+              ? 'Per inviare il codice come file serve il livello «Amico Fidato» con questo contatto, deciso da lui.'
+              : 'Qui puoi condividere il codice solo come messaggio.'}
+          </p>
+        ) : null}
 
         <div class="field">
           <label class="field-label" htmlFor="code-lang">
-            Language
+            Linguaggio
           </label>
-          <select id="code-lang" class="input" value={lang} onChange={(e) => { setLang((e.target as HTMLSelectElement).value); setPreview(null); }}>
-            {LANGUAGES.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.label}
+          <select id="code-lang" class="input" value={lang} onChange={(e) => changeLang((e.target as HTMLSelectElement).value)}>
+            {FENCE_LANG_CHOICES.map((id) => (
+              <option key={id} value={id}>
+                {sendModeHint(id)}
               </option>
             ))}
           </select>
         </div>
 
+        {fileMode ? (
+          <div class="field">
+            <label class="field-label" htmlFor="code-filename">
+              Nome del file
+            </label>
+            <input
+              id="code-filename"
+              class="input"
+              type="text"
+              maxLength={80}
+              value={fileName}
+              spellcheck={false}
+              autocapitalize="off"
+              autocomplete="off"
+              onInput={(e) => {
+                setFileName((e.target as HTMLInputElement).value);
+                setFileTouched(true);
+              }}
+            />
+            <p class="small muted">
+              Arriva come allegato «{effectiveName}».
+            </p>
+          </div>
+        ) : null}
+
         <div class="field">
           <label class="field-label" htmlFor="code-body">
-            Code / Terminal snippet
+            {fileMode ? 'Contenuto del file' : 'Codice o comando'}
           </label>
           <textarea
             id="code-body"
@@ -200,7 +277,7 @@ export function CodeShareModal({
             rows={8}
             value={code}
             onInput={(e) => setCode((e.target as HTMLTextAreaElement).value)}
-            placeholder={lang === 'js' ? 'console.log("Hello from sealed sandbox!");' : 'echo "Hello from virtual terminal"'}
+            placeholder={specForLang(lang)?.sample ?? 'Scrivi qui il testo…'}
             spellcheck={false}
             autocapitalize="off"
           />
@@ -209,7 +286,9 @@ export function CodeShareModal({
         {preview ? (
           <div class="term-out">
             <div class="term-out-head">
-              <span>{preview.ok ? 'Preview output' : 'Error'} · {preview.durationMs}ms</span>
+              <span>
+                {preview.ok ? 'Risultato della prova' : 'Errore'} · {preview.durationMs}ms
+              </span>
             </div>
             <div class="term-out-body">
               {preview.lines.map((l, idx) => (
@@ -225,15 +304,15 @@ export function CodeShareModal({
 
         <div class="dialog-actions">
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            Annulla
           </Button>
-          {isRunnableLanguage(lang) ? (
+          {!fileMode && isRunnableLanguage(lang) ? (
             <Button variant="secondary" icon="play" disabled={!code.trim() || running} onClick={() => void testRun()}>
-              {running ? 'Running…' : 'Test in sandbox'}
+              {running ? 'Esecuzione…' : 'Prova nella sandbox'}
             </Button>
           ) : null}
-          <Button variant="primary" icon="send" disabled={!code.trim()} onClick={submit}>
-            Send
+          <Button variant="primary" icon={fileMode ? 'file' : 'send'} disabled={!code.trim()} onClick={submit}>
+            {fileMode ? 'Invia come file' : 'Invia'}
           </Button>
         </div>
       </div>

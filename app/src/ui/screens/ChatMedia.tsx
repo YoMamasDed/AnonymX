@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { isRiskyFileName } from '../../domain/media';
 import type { Contact, MediaRef, StoredMessage } from '../../domain/types';
+import { fileActionKind } from '../file-kind';
 import { Badge, Button, Modal, Progress, Spinner } from '../components';
 import { formatBytes, formatClock } from '../format';
-import { Icon } from '../icons';
+import { Icon, type IconName } from '../icons';
 import { MessageMeta } from '../parts';
 import { describeError, engine, notify, transferTick } from '../state';
+import { ZIP_LIMITS, ZipError, decodeText, isBinaryFileName, looksBinary, readZip } from '../zip';
+import { CodeViewer, type ViewerEntry } from './CodeViewer';
+
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 const EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -380,9 +385,22 @@ function VideoBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
   const media = m.media!;
   const ready = media.state === 'ready';
   const [started, setStarted] = useState(false);
-  const url = useBlobUrl(contact.id, m, ready && started);
+  const url = useBlobUrl(contact.id, m, ready);
   if (ready && started && url) {
     return <video class="media-video" src={url} controls autoPlay playsInline preload="metadata" aria-label="Video" />;
+  }
+  if (ready && url) {
+    return (
+      <div class="video-card video-preview">
+        <video class="video-thumb" src={`${url}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" tabIndex={-1} />
+        <button type="button" class="video-play" aria-label="Riproduci" title="Riproduci il video" onClick={() => setStarted(true)}>
+          <Icon name="play" size={22} />
+        </button>
+        <span class="video-badge">
+          <Icon name="video" size={13} /> Video · {formatBytes(media.size)}
+        </span>
+      </div>
+    );
   }
   return (
     <div class="video-card">
@@ -390,7 +408,7 @@ function VideoBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
       <div class="voice-meta">
         <span>Video · {formatBytes(media.size)}</span>
         {ready ? (
-          <Button size="sm" icon="play" busy={started} onClick={() => setStarted(true)}>
+          <Button size="sm" icon="play" busy onClick={() => setStarted(true)}>
             Riproduci
           </Button>
         ) : (
@@ -405,11 +423,111 @@ function FileBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
   const media = m.media!;
   const ready = media.state === 'ready';
   const risky = m.dir === 'in' && isRiskyFileName(media.name);
+  const action = fileActionKind(media.name, media.mime);
+  const preview = action === 'image' || action === 'video' ? action : null;
+  const url = useBlobUrl(contact.id, m, ready && preview !== null);
+  const [openImage, setOpenImage] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [viewer, setViewer] = useState<{ title: string; entries: ViewerEntry[] } | null>(null);
+
+  const openCode = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await engine().getMediaBlob(contact.id, m.seq);
+      if (!r) {
+        notify("L'allegato non è più disponibile.", 'warn');
+        return;
+      }
+      const raw = new Uint8Array(await r.blob.slice(0, MAX_TEXT_BYTES + 1).arrayBuffer());
+      if (looksBinary(raw.subarray(0, Math.min(raw.length, MAX_TEXT_BYTES)))) {
+        notify('Questo file non sembra testo: non posso mostrarlo nel visualizzatore.', 'warn', 4000);
+        return;
+      }
+      const text = decodeText(raw.subarray(0, Math.max(0, Math.min(raw.length, MAX_TEXT_BYTES))));
+      setViewer({ title: media.name, entries: [{ path: media.name, size: media.size, load: async () => text }] });
+    } catch (e) {
+      notify(describeError(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openZip = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await engine().getMediaBlob(contact.id, m.seq);
+      if (!r) {
+        notify("L'allegato non è più disponibile.", 'warn');
+        return;
+      }
+      if (r.blob.size > ZIP_LIMITS.maxArchiveBytes) {
+        notify('Archivio troppo grande da sfogliare (massimo 40 MB). Puoi comunque salvarlo.', 'warn', 5000);
+        return;
+      }
+      let zip;
+      try {
+        zip = readZip(new Uint8Array(await r.blob.arrayBuffer()));
+      } catch (e) {
+        notify(e instanceof ZipError ? e.message : 'Archivio non valido o danneggiato.', 'warn', 5000);
+        return;
+      }
+      const entries: ViewerEntry[] = zip.map((z) => {
+        const binary = isBinaryFileName(z.path);
+        return {
+          path: z.path,
+          size: z.size,
+          binary,
+          load: async () => {
+            if (binary) return null;
+            try {
+              const bytes = await z.read();
+              if (looksBinary(bytes)) return null;
+              return decodeText(bytes);
+            } catch {
+              return null;
+            }
+          },
+        };
+      });
+      setViewer({ title: media.name, entries });
+    } catch (e) {
+      notify(describeError(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const icon: IconName = action === 'code' ? 'code' : action === 'zip' ? 'folder' : preview === 'image' ? 'image' : preview === 'video' ? 'video' : 'file';
   return (
     <div class="file-wrap">
+      {ready && preview === 'image' && url ? (
+        <div class="file-preview">
+          <button type="button" class="file-thumb-btn" aria-label={`Anteprima di ${media.name}: apri a schermo intero`} onClick={() => setOpenImage(true)}>
+            <img src={url} alt={`Anteprima di ${media.name}`} draggable={false} />
+          </button>
+        </div>
+      ) : null}
+      {ready && preview === 'video' && url ? (
+        playing ? (
+          <video class="media-video" src={url} controls autoPlay playsInline preload="metadata" aria-label={`Video: ${media.name}`} />
+        ) : (
+          <div class="video-card video-preview">
+            <video class="video-thumb" src={`${url}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" tabIndex={-1} />
+            <button type="button" class="video-play" aria-label={`Riproduci ${media.name}`} title="Riproduci il video" onClick={() => setPlaying(true)}>
+              <Icon name="play" size={22} />
+            </button>
+            <span class="video-badge">
+              <Icon name="video" size={13} /> Video · {formatBytes(media.size)}
+            </span>
+          </div>
+        )
+      ) : null}
       <div class="file-card">
         <span class="file-icon">
-          <Icon name="file" size={22} />
+          <Icon name={icon} size={22} />
         </span>
         <div class="file-meta">
           <div class="file-name" title={media.name}>
@@ -417,17 +535,35 @@ function FileBody({ contact, m }: { contact: Contact; m: StoredMessage }) {
           </div>
           <div class="file-sub">{formatBytes(media.size)}</div>
         </div>
-        {ready && m.dir === 'in' ? (
-          <Button size="sm" icon="download" onClick={() => void saveMedia(contact.id, m)}>
-            Salva
-          </Button>
-        ) : null}
+        <div class="file-actions">
+          {ready && action === 'code' ? (
+            <Button size="sm" icon="code" busy={busy} onClick={() => void openCode()}>
+              Codice
+            </Button>
+          ) : null}
+          {ready && action === 'zip' ? (
+            <Button size="sm" icon="folder" busy={busy} onClick={() => void openZip()}>
+              Sfoglia
+            </Button>
+          ) : null}
+          {ready && m.dir === 'in' ? (
+            <Button size="sm" icon="download" onClick={() => void saveMedia(contact.id, m)}>
+              Salva
+            </Button>
+          ) : null}
+        </div>
       </div>
       {!ready ? <Fetch contact={contact} m={m} /> : null}
       {risky ? (
         <p class="file-warn">
           <Badge tone="warn">Attenzione</Badge> Questo tipo di file può essere eseguito sul dispositivo. Aprilo solo se ti fidi di chi te lo ha mandato e sai cosa contiene.
         </p>
+      ) : null}
+      {openImage && url ? (
+        <Lightbox url={url} title={media.name} onSave={() => void saveMedia(contact.id, m)} onClose={() => setOpenImage(false)} />
+      ) : null}
+      {viewer ? (
+        <CodeViewer title={viewer.title} entries={viewer.entries} onSave={() => void saveMedia(contact.id, m)} onClose={() => setViewer(null)} />
       ) : null}
     </div>
   );

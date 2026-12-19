@@ -187,6 +187,14 @@ Le **chiamate** sono solo vocali (DTLS-SRTP), una alla volta, richiedono almeno 
 
 Limiti: servono entrambi i dispositivi online con l'app aperta; un trasferimento interrotto riparte da capo; sul telefono il sistema può spegnere il microfono se l'app va in secondo piano.
 
+### 7.1 Codice, archivi e anteprime
+
+Il codice condiviso in chat passa dal **terminale chiuso**: un tokenizer proprio (`code-highlight.ts` + `code-languages.ts`, nessuna dipendenza esterna) assegna classi CSS a parole chiave, tipi, stringhe, commenti, numeri, metadati e funzioni per una trentina di linguaggi; oltre 160 000 caratteri il testo resta semplice. Solo JavaScript e shell possono essere eseguiti, e solo dentro la sandbox chiusa già descritta (iframe `sandbox` senza `allow-same-origin`, nessuna rete). Dalla stessa finestra il testo può partire come **file di codice** allegato (`type: 'file'`, stesso percorso P2P degli altri file, quindi richiede il livello Amico Fidato); nessun nuovo campo nel protocollo `media`.
+
+Chi riceve un file di codice o un `.zip` lo apre in un visualizzatore a schermo intero (`CodeViewer.tsx`), di sola lettura, con numeri di riga, copia, salvataggio e pulsante «Esegui» per i soli linguaggi eseguibili. I `.zip` vengono scompattati **in memoria** (`ui/zip.ts`): il lettore gestisce metodi 0 e 8 (`DecompressionStream('deflate-raw')`), rifiuta percorsi assoluti o con `..`, ignora `__MACOSX/` e `.DS_Store`, rifiuta gli archivi ZIP64 e applica tetti propri (500 voci, 24 MB totali, 2 MB per voce, 40 MB per archivio) prima di mostrare l'albero dei file. I file troppo grandi o binari non vengono aperti nel visualizzatore.
+
+Nelle bolle degli allegati (`ChatMedia.tsx`) immagini e video hanno un'anteprima inline (l'immagine si apre nell'ingranditore, il video parte con un tocco su «Riproduci»), mentre un file video può mostrare la stessa anteprima sopra la scheda del file. Le anteprime usano l'URL temporaneo del blob già scaricato dal destinatario: non cambiano il momento in cui un allegato viene scaricato.
+
 ---
 
 ## 8. Zero-log

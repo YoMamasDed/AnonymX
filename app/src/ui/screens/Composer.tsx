@@ -8,7 +8,7 @@ import { formatClock } from '../format';
 import { Icon, type IconName } from '../icons';
 import { attempt, describeError, engine, filterOutgoing, notify, session } from '../state';
 import { VoiceRecorder } from '../voice';
-import { CodeShareModal } from './CodeSandbox';
+import { CodeShareModal, type CodeFileDraft } from './CodeSandbox';
 
 type PickKind = 'image' | 'video' | 'file' | 'once';
 
@@ -362,10 +362,22 @@ export function Composer({ contact, onSending }: { contact: Contact; onSending: 
       {draft.length > LIMITS.messageChars - 200 ? <span class="composer-count">{LIMITS.messageChars - draft.length}</span> : null}
       {codeModal ? (
         <CodeShareModal
+          canFiles={rich && can('files')}
           onClose={() => setCodeModal(false)}
           onSend={(formatted) => {
             onSending();
             void attempt(async () => engine().sendText(id, await filterOutgoing(formatted)));
+          }}
+          onSendFile={(file: CodeFileDraft) => {
+            if (!rich || !can('files')) {
+              notify(`Serve il livello «${LEVEL_LABEL[requiredLevel('files')]}» con questo contatto, deciso da lui.`, 'info', 5000);
+              return;
+            }
+            onSending();
+            void attempt(async () => {
+              const blob = new Blob([file.content], { type: file.mime });
+              await engine().sendMedia(id, { type: 'file', blob, mime: file.mime, name: file.name });
+            });
           }}
         />
       ) : null}
