@@ -10,10 +10,12 @@
   var activeToken = null;
   var inputWaiter = null;
 
-  function requestInput(kind) {
+  function requestInput(kind, prompt) {
     return new Promise(function (resolve) {
       inputWaiter = { resolve: resolve };
-      window.parent.postMessage({ token: activeToken, inputRequest: kind }, '*');
+      var msg = { token: activeToken, inputRequest: kind };
+      if (typeof prompt === 'string' && prompt) msg.inputPrompt = prompt.slice(0, 200);
+      window.parent.postMessage(msg, '*');
     });
   }
 
@@ -1027,6 +1029,91 @@
       return;
     }
 
+    if (lang === 'py') {
+      var Sk = window.Sk;
+      if (!Sk || typeof Sk.configure !== 'function' || typeof Sk.importMainWithBody !== 'function') {
+        finish(false, null, 'Interprete Python non disponibile nella sandbox.', 'compile');
+        return;
+      }
+      var pyOut = '';
+      var pyAppend = function (s) {
+        pyOut += s;
+        var nl;
+        while ((nl = pyOut.indexOf('\n')) >= 0) {
+          push('log', pyOut.slice(0, nl));
+          pyOut = pyOut.slice(nl + 1);
+        }
+      };
+      var pyFlush = function () {
+        if (pyOut.length > 0) {
+          push('log', pyOut);
+          pyOut = '';
+        }
+      };
+      var pyIsSyntax = function (err) {
+        var name = err && typeof err === 'object' && typeof err.tp$name === 'string' ? err.tp$name : '';
+        return name === 'SyntaxError' || name === 'IndentationError' || name === 'TabError';
+      };
+      var pyErrorText = function (err) {
+        if (err && typeof err === 'object' && typeof err.tp$name === 'string') {
+          var text = '';
+          try {
+            text = String(err);
+          } catch (_) {
+            text = '';
+          }
+          if (text && text.indexOf(err.tp$name) === 0) return text;
+          var detail = '';
+          try {
+            if (err.args && err.args.v && err.args.v.length > 0) {
+              detail = err.args.v.map(function (a) { return a && typeof a.v === 'string' ? a.v : String(a); }).join(', ');
+            }
+          } catch (_) {}
+          return detail ? err.tp$name + ': ' + detail : err.tp$name;
+        }
+        return errorText(err);
+      };
+      try {
+        Sk.configure({
+          output: function (text) { pyAppend(String(text)); },
+          read: function (x) {
+            if (Sk.builtinFiles === undefined || !Sk.builtinFiles.files || Sk.builtinFiles.files[x] === undefined) {
+              throw new Error("File not found: '" + x + "'");
+            }
+            return Sk.builtinFiles.files[x];
+          },
+          inputfun: function (prompt) {
+            pyFlush();
+            progress();
+            return requestInput('prompt', typeof prompt === 'string' ? prompt : '').then(function (value) {
+              if (value === null || value === undefined) {
+                throw new Error('Input esaurito: il programma chiede un altro dato con input(). Esegui di nuovo il programma e inseriscilo quando te lo chiede.');
+              }
+              return value;
+            });
+          },
+          inputfunTakesPrompt: true,
+          __future__: Sk.python3,
+        });
+      } catch (err) {
+        finish(false, null, errorText(err), 'compile');
+        return;
+      }
+      Sk.misceval.asyncToPromise(function () {
+        return Sk.importMainWithBody('<stdin>', false, code, true);
+      }).then(
+        function () {
+          pyFlush();
+          finish(true, null, null, 'run');
+        },
+        function (err) {
+          pyFlush();
+          finish(false, null, pyErrorText(err), pyIsSyntax(err) ? 'compile' : 'run');
+        }
+      );
+      return;
+    }
+
     if (lang === 'ts') {
       try {
         var compiled = compileTypeScript(code);
@@ -1110,6 +1197,20 @@
         function () { execute('ts', code, data); },
         function (err) {
           window.parent.postMessage({ token: token, ok: false, lines: [], result: null, error: errorText(err), phase: 'compile' }, '*');
+        }
+      );
+      return;
+    }
+    if (lang === 'py') {
+      var pyChain = Promise.resolve();
+      if (typeof data.pythonUrl === 'string' && data.pythonUrl) pyChain = pyChain.then(function () { return loadScript(data.pythonUrl); });
+      if (typeof data.pythonStdlibUrl === 'string' && data.pythonStdlibUrl) pyChain = pyChain.then(function () { return loadScript(data.pythonStdlibUrl); });
+      pyChain.then(
+        function () {
+          execute('py', code, data);
+        },
+        function (err) {
+          window.parent.postMessage({ token: token, ok: false, lines: [], result: null, error: 'Impossibile caricare l\'interprete Python nella sandbox. ' + errorText(err), phase: 'compile' }, '*');
         }
       );
       return;

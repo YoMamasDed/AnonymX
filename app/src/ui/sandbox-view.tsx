@@ -10,7 +10,32 @@ import {
 
 export interface StdinPromptState {
   kind: SandboxInputKind;
+  label: string;
   resolve: (value: string | null) => void;
+}
+
+function promptLabel(kind: SandboxInputKind, asked: string): string {
+  if (kind === 'line') return 'getline';
+  if (kind === 'prompt') return asked.trim() || 'input';
+  return 'cin';
+}
+
+function promptPlaceholder(kind: SandboxInputKind): string {
+  if (kind === 'line') return 'Riga da consegnare a getline, poi Invio';
+  if (kind === 'prompt') return 'Risposta per input(), poi Invio';
+  return 'Valore da dare a cin, poi Invio';
+}
+
+function promptAria(kind: SandboxInputKind): string {
+  if (kind === 'line') return 'Riga di input per getline';
+  if (kind === 'prompt') return 'Risposta di input per Python';
+  return 'Valore di input per cin';
+}
+
+function waitingLabel(kind: SandboxInputKind): string {
+  if (kind === 'line') return 'Il programma aspetta una riga da getline';
+  if (kind === 'prompt') return 'Il programma aspetta un dato da input()';
+  return 'Il programma aspetta un dato da cin';
 }
 
 export function useSandboxRun() {
@@ -59,13 +84,13 @@ export function useSandboxRun() {
         onProgress: (lines) => {
           if (runId.current === id) setLive(lines);
         },
-        onInput: (kind) =>
+        onInput: (kind, asked) =>
           new Promise<string | null>((resolve) => {
             if (runId.current !== id) {
               resolve(null);
               return;
             }
-            const next: StdinPromptState = { kind, resolve };
+            const next: StdinPromptState = { kind, label: promptLabel(kind, asked ?? ''), resolve };
             promptRef.current = next;
             setPromptValue('');
             setPrompt(next);
@@ -84,7 +109,7 @@ export function useSandboxRun() {
   const submitPrompt = () => {
     const current = promptRef.current;
     if (!current) return;
-    const value = current.kind === 'line' ? promptValue : promptValue.trim();
+    const value = current.kind === 'token' ? promptValue.trim() : promptValue;
     if (current.kind === 'token' && value === '') return;
     resolvePrompt(value);
   };
@@ -148,7 +173,7 @@ export function SandboxOutput({
           {result
             ? `${sandboxHeadline(result, lang)} · ${result.durationMs}ms · nessuna rete, nessun accesso al dispositivo`
             : prompt
-              ? 'Il programma aspetta un dato da cin'
+              ? waitingLabel(prompt.kind)
               : 'Esecuzione nella sandbox…'}
         </span>
         {result && onClose ? (
@@ -178,19 +203,19 @@ export function SandboxOutput({
               onPromptSubmit();
             }}
           >
-            <span class="term-prompt-label">{prompt.kind === 'line' ? 'getline' : 'cin'} ›</span>
+            <span class="term-prompt-label">{prompt.label} ›</span>
             <input
               ref={inputRef}
               class="term-prompt-input"
               type="text"
               value={promptValue}
               maxLength={4000}
-              placeholder={prompt.kind === 'line' ? 'Riga da consegnare a getline, poi Invio' : 'Valore da dare a cin, poi Invio'}
+              placeholder={promptPlaceholder(prompt.kind)}
               spellcheck={false}
               autocapitalize="off"
               autocomplete="off"
               autocorrect="off"
-              aria-label={prompt.kind === 'line' ? 'Riga di input per getline' : 'Valore di input per cin'}
+              aria-label={promptAria(prompt.kind)}
               onInput={(e) => onPromptInput((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {

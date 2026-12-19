@@ -9,7 +9,7 @@ export interface SandboxLine {
 
 export type SandboxPhase = 'compile' | 'run';
 
-export type ClosedSandboxLang = 'js' | 'ts' | 'json' | 'cpp';
+export type ClosedSandboxLang = 'js' | 'ts' | 'json' | 'cpp' | 'py';
 
 export interface SandboxResult {
   ok: boolean;
@@ -23,6 +23,8 @@ export interface SandboxResult {
 
 export const TS_LIBS_URL = './ts/ts-libs.js';
 export const TS_COMPILER_URL = './ts/typescript.js';
+export const PYTHON_URL = './py/skulpt.min.js';
+export const PYTHON_STDLIB_URL = './py/skulpt-stdlib.js';
 const TS_TIMEOUT_MS = 20000;
 const RESULT_MAX_CHARS = 8192;
 
@@ -79,11 +81,17 @@ export function isCppLanguage(lang: string): boolean {
   return l === 'cpp' || l === 'c++' || l === 'cc' || l === 'cxx' || l === 'hpp' || l === 'hh' || l === 'hxx' || l === 'cplusplus';
 }
 
+export function isPythonLanguage(lang: string): boolean {
+  const l = lang.toLowerCase();
+  return l === 'py' || l === 'python' || l === 'python3' || l === 'pyw' || l === 'pyi';
+}
+
 export function closedSandboxLang(lang: string): ClosedSandboxLang | null {
   if (isJsLanguage(lang)) return 'js';
   if (isTsLanguage(lang)) return 'ts';
   if (isJsonLanguage(lang)) return 'json';
   if (isCppLanguage(lang)) return 'cpp';
+  if (isPythonLanguage(lang)) return 'py';
   return null;
 }
 
@@ -94,15 +102,18 @@ export function isRunnableLanguage(lang: string): boolean {
 export function sandboxHeadline(res: SandboxResult, lang: string): string {
   if (res.timedOut) return 'Tempo scaduto';
   if (isJsonLanguage(lang)) return res.ok ? 'JSON valido' : 'JSON non valido';
-  if (res.phase === 'compile') return res.ok ? 'Compilazione riuscita' : 'Errore di compilazione';
+  if (res.phase === 'compile') {
+    if (isPythonLanguage(lang)) return res.ok ? 'Esecuzione riuscita' : 'Errore di sintassi';
+    return res.ok ? 'Compilazione riuscita' : 'Errore di compilazione';
+  }
   if (res.phase === 'run') return res.ok ? 'Risultato sandbox' : 'Errore in esecuzione';
   return res.ok ? 'Risultato sandbox' : 'Errore sandbox';
 }
 
-export type SandboxInputKind = 'token' | 'line';
+export type SandboxInputKind = 'token' | 'line' | 'prompt';
 
 export interface SandboxRunOptions {
-  onInput?: (kind: SandboxInputKind) => Promise<string | null>;
+  onInput?: (kind: SandboxInputKind, prompt: string) => Promise<string | null>;
   onProgress?: (lines: SandboxLine[]) => void;
 }
 
@@ -130,7 +141,7 @@ function readLines(raw: unknown): SandboxLine[] {
 export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', stdin = '', options: SandboxRunOptions = {}): Promise<SandboxResult> {
   const started = performance.now();
   const kind: ClosedSandboxLang = closedSandboxLang(lang) ?? 'js';
-  const limit = kind === 'ts' || kind === 'cpp' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
+  const limit = kind === 'ts' || kind === 'cpp' || kind === 'py' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
   const input = String(stdin ?? '').slice(0, 4000);
   return new Promise((resolve) => {
     if (typeof document === 'undefined') {
@@ -199,6 +210,8 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
             lang: kind,
             libsUrl: TS_LIBS_URL,
             compilerUrl: TS_COMPILER_URL,
+            pythonUrl: PYTHON_URL,
+            pythonStdlibUrl: PYTHON_STDLIB_URL,
             stdin: input,
           },
           '*',
@@ -226,9 +239,12 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
           reply(null);
           return;
         }
+        const askKind: SandboxInputKind =
+          data.inputRequest === 'line' ? 'line' : data.inputRequest === 'prompt' ? 'prompt' : 'token';
+        const askPrompt = typeof data.inputPrompt === 'string' ? data.inputPrompt.slice(0, 200) : '';
         let answer: Promise<string | null>;
         try {
-          answer = Promise.resolve(options.onInput(data.inputRequest === 'line' ? 'line' : 'token'));
+          answer = Promise.resolve(options.onInput(askKind, askPrompt));
         } catch {
           answer = Promise.resolve(null);
         }

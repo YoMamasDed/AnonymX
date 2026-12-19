@@ -7,8 +7,11 @@ import { isSafeReactionKey, parseGroupPacket } from '../src/domain/groups';
 import {
   closedSandboxLang,
   formatCodeFence,
+  isPythonLanguage,
   isRunnableLanguage,
   parseMessageSegments,
+  PYTHON_STDLIB_URL,
+  PYTHON_URL,
   runClosedShellSandbox,
   sandboxHeadline,
   TS_COMPILER_URL,
@@ -77,7 +80,7 @@ describe('hardening sicurezza e sandbox chiusa', () => {
     }
   });
 
-  it('JavaScript, TypeScript, C++ e JSON usano la sandbox isolata; Shell resta la mini-shell virtuale', () => {
+  it('JavaScript, TypeScript, C++, Python e JSON usano la sandbox isolata; Shell resta la mini-shell virtuale', () => {
     expect(closedSandboxLang('js')).toBe('js');
     expect(closedSandboxLang('javascript')).toBe('js');
     expect(closedSandboxLang('ts')).toBe('ts');
@@ -87,17 +90,27 @@ describe('hardening sicurezza e sandbox chiusa', () => {
     expect(closedSandboxLang('c++')).toBe('cpp');
     expect(closedSandboxLang('CXX')).toBe('cpp');
     expect(closedSandboxLang('hpp')).toBe('cpp');
-    expect(closedSandboxLang('python')).toBeNull();
+    expect(closedSandboxLang('python')).toBe('py');
+    expect(closedSandboxLang('py')).toBe('py');
+    expect(closedSandboxLang('Python3')).toBe('py');
+    expect(isPythonLanguage('python')).toBe(true);
+    expect(isPythonLanguage('c')).toBe(false);
     expect(closedSandboxLang('bash')).toBeNull();
-    for (const lang of ['js', 'ts', 'typescript', 'json', 'cpp', 'c++', 'cc', 'cxx', 'hpp', 'hh', 'sh', 'bash']) {
+    for (const lang of ['js', 'ts', 'typescript', 'json', 'cpp', 'c++', 'cc', 'cxx', 'hpp', 'hh', 'py', 'python', 'python3', 'sh', 'bash']) {
       expect(isRunnableLanguage(lang)).toBe(true);
     }
-    for (const lang of ['python', 'java', 'rust', 'text', 'html', 'c']) expect(isRunnableLanguage(lang)).toBe(false);
+    for (const lang of ['java', 'rust', 'text', 'html', 'c']) expect(isRunnableLanguage(lang)).toBe(false);
     expect(sandboxHeadline({ lines: [], durationMs: 5, ok: false, result: null, error: 'x', phase: 'compile' }, 'cpp')).toBe(
       'Errore di compilazione',
     );
     expect(TS_LIBS_URL).toBe('./ts/ts-libs.js');
     expect(TS_COMPILER_URL).toBe('./ts/typescript.js');
+    expect(PYTHON_URL).toBe('./py/skulpt.min.js');
+    expect(PYTHON_STDLIB_URL).toBe('./py/skulpt-stdlib.js');
+    const pyBase: Omit<SandboxResult, 'ok' | 'phase' | 'error' | 'result'> = { lines: [], durationMs: 9 };
+    expect(sandboxHeadline({ ...pyBase, ok: false, result: null, error: 'x', phase: 'compile' }, 'python')).toBe('Errore di sintassi');
+    expect(sandboxHeadline({ ...pyBase, ok: true, result: null, error: null, phase: 'run' }, 'python')).toBe('Risultato sandbox');
+    expect(sandboxHeadline({ ...pyBase, ok: false, result: null, error: 'x', phase: 'run' }, 'py')).toBe('Errore in esecuzione');
 
     const base: Omit<SandboxResult, 'ok' | 'phase' | 'error' | 'result'> = { lines: [], durationMs: 12 };
     expect(sandboxHeadline({ ...base, ok: true, result: '1', error: null, phase: 'run' }, 'ts')).toBe('Risultato sandbox');
@@ -123,6 +136,8 @@ describe('hardening sicurezza e sandbox chiusa', () => {
     expect(js).not.toMatch(/https?:\/\//);
     expect(js).toContain('__ANONYMX_TS_LIBS__');
     expect(js).toContain('createProgram');
+    expect(js).toContain('importMainWithBody');
+    expect(js).not.toMatch(/https?:\/\//);
   });
 
   it('la mini-shell virtuale chiusa blocca comandi OS e operatori shell pericolosi', () => {

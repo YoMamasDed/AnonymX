@@ -176,9 +176,9 @@ export function CodeShareModal({
           <Badge tone="ok">Isolato</Badge>
         </div>
         <p class="small muted">
-          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato: JavaScript, TypeScript, C++ e JSON vengono
-          compilati o controllati ed eseguiti nella sandbox isolata del browser, senza rete né accesso al dispositivo, e anche la Shell gira in una
-          sandbox chiusa; come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
+          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato: JavaScript, TypeScript, C++, Python e JSON
+          vengono compilati, interpretati o controllati nella sandbox isolata del browser, senza rete né accesso al dispositivo, e anche la Shell gira
+          in una sandbox chiusa; come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
         </p>
 
         <div class="code-mode" role="group" aria-label="Come inviare il codice">

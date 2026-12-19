@@ -99,6 +99,47 @@ function typescriptSandbox(): Plugin {
   };
 }
 
+const PY_DIR = 'py';
+const PY_FILES = ['skulpt.min.js', 'skulpt-stdlib.js'];
+const skulptDir = (): string => path.join(path.dirname(require.resolve('skulpt')), 'dist');
+
+async function emitPythonAssets(outDir: string): Promise<void> {
+  const target = path.join(outDir, PY_DIR);
+  await mkdir(target, { recursive: true });
+  for (const file of PY_FILES) {
+    await copyFile(path.join(skulptDir(), file), path.join(target, file));
+  }
+}
+
+function pythonSandbox(): Plugin {
+  return {
+    name: 'anonymx-py-sandbox',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? '').split('?')[0] ?? '';
+        const file = url.startsWith(`/${PY_DIR}/`) ? path.basename(url) : '';
+        if ((req.method !== 'GET' && req.method !== 'HEAD') || !PY_FILES.includes(file)) {
+          next();
+          return;
+        }
+        void (async () => {
+          try {
+            const body = await readFile(path.join(skulptDir(), file), 'utf8');
+            res.statusCode = 200;
+            res.setHeader('content-type', 'text/javascript; charset=utf-8');
+            res.setHeader('cache-control', 'no-cache');
+            res.end(req.method === 'HEAD' ? undefined : body);
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader('content-type', 'text/plain; charset=utf-8');
+            res.end(String(err));
+          }
+        })();
+      });
+    },
+  };
+}
+
 async function listFiles(dir: string, base = dir): Promise<string[]> {
   const out: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -119,6 +160,7 @@ function serviceWorker(): Plugin {
     },
     async closeBundle() {
       await emitTypeScriptAssets(outDir);
+      await emitPythonAssets(outDir);
       await esbuild({
         entryPoints: [fileURLToPath(new URL('./src/plugins/worker/worker.ts', import.meta.url))],
         outfile: path.join(outDir, PLUGIN_WORKER_FILE),
@@ -131,7 +173,7 @@ function serviceWorker(): Plugin {
       });
       const entries: Array<[string, string]> = [];
       for (const file of await listFiles(outDir)) {
-        if (file === 'sw.js' || file.endsWith('.map') || file.startsWith(`${TS_DIR}/`)) continue;
+        if (file === 'sw.js' || file.endsWith('.map') || file.startsWith(`${TS_DIR}/`) || file.startsWith(`${PY_DIR}/`)) continue;
         const hash = createHash('sha256').update(await readFile(path.join(outDir, file))).digest('hex').slice(0, 16);
         entries.push([file, hash]);
       }
@@ -152,7 +194,7 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [stubMsrcrypto(), preact(), injectCsp(), typescriptSandbox(), serviceWorker()],
+  plugins: [stubMsrcrypto(), preact(), injectCsp(), typescriptSandbox(), pythonSandbox(), serviceWorker()],
   base: './',
   build: {
     target: 'es2022',

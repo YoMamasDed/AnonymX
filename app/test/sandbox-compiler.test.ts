@@ -15,6 +15,7 @@ interface WireMessage {
   phase?: string;
   progress?: boolean;
   inputRequest?: string;
+  inputPrompt?: string;
   lines?: Array<{ level: string; text: string }>;
   result?: string | null;
   error?: string | null;
@@ -33,17 +34,18 @@ function tsLibsBundle(): string {
 }
 
 function runSandbox(
-  lang: 'js' | 'ts' | 'json' | 'cpp',
+  lang: 'js' | 'ts' | 'json' | 'cpp' | 'py',
   code: string,
   waitMs = 40000,
   stdin = '',
   inputs: string[] = [],
-): Promise<{ msg: WireMessage; loaded: string[]; asked: string[] }> {
+): Promise<{ msg: WireMessage; loaded: string[]; asked: string[]; prompts: string[] }> {
   const token = 'a'.repeat(32);
   const pendingInputs = [...inputs];
   return new Promise((resolve, reject) => {
     const loaded: string[] = [];
     const asked: string[] = [];
+    const prompts: string[] = [];
     const listeners: Record<string, Array<(ev: unknown) => void>> = {};
     const timer = setTimeout(() => reject(new Error(`timeout: nessuna risposta dalla sandbox (${lang})`)), waitMs);
 
@@ -53,6 +55,8 @@ function runSandbox(
     sandbox.self = sandbox;
     sandbox.console = console;
     sandbox.navigator = {};
+    sandbox.setTimeout = setTimeout;
+    sandbox.clearTimeout = clearTimeout;
     sandbox.addEventListener = (type: string, fn: (ev: unknown) => void) => {
       (listeners[type] ??= []).push(fn);
     };
@@ -62,6 +66,7 @@ function runSandbox(
         if (msg.progress === true && msg.ok === undefined) return;
         if (typeof msg.inputRequest === 'string') {
           asked.push(msg.inputRequest);
+          prompts.push(msg.inputPrompt ?? '');
           const next = pendingInputs.length > 0 ? pendingInputs.shift()! : null;
           queueMicrotask(() => {
             for (const fn of listeners.message ?? []) {
@@ -74,12 +79,17 @@ function runSandbox(
           return;
         }
         clearTimeout(timer);
-        resolve({ msg, loaded, asked });
+        resolve({ msg, loaded, asked, prompts });
       },
     };
     const loadIntoContext = (src: string) => {
       loaded.push(src);
-      const source = src.endsWith('ts-libs.js') ? tsLibsBundle() : readFileSync(path.join(tsLibDir, 'typescript.js'), 'utf8');
+      let source: string;
+      if (src.endsWith('skulpt.min.js') || src.endsWith('skulpt-stdlib.js')) {
+        source = readFileSync(path.join(path.dirname(require.resolve('skulpt')), 'dist', path.basename(src)), 'utf8');
+      } else {
+        source = src.endsWith('ts-libs.js') ? tsLibsBundle() : readFileSync(path.join(tsLibDir, 'typescript.js'), 'utf8');
+      }
       vm.runInContext(source, context, { filename: src });
     };
     sandbox.document = {
@@ -104,7 +114,16 @@ function runSandbox(
       for (const fn of listeners.message ?? []) fn({ source: sandbox.parent, data });
     };
 
-    fire({ token, code, lang, stdin, libsUrl: './ts/ts-libs.js', compilerUrl: './ts/typescript.js' });
+    fire({
+      token,
+      code,
+      lang,
+      stdin,
+      libsUrl: './ts/ts-libs.js',
+      compilerUrl: './ts/typescript.js',
+      pythonUrl: './py/skulpt.min.js',
+      pythonStdlibUrl: './py/skulpt-stdlib.js',
+    });
   });
 }
 
@@ -279,6 +298,70 @@ describe('compilatore isolato nella sandbox', () => {
     expect(sys.msg.ok).toBe(false);
     expect(sys.msg.phase).toBe('run');
     expect(sys.msg.error).toContain('system is not defined');
+  });
+
+  it('esegue Python con Skulpt, input() interattivo e librerie standard', async () => {
+    const code = [
+      'nome = ""',
+      'while nome == "":',
+      '    print("Inserisci un nome valido!")',
+      '    nome = input("Come ti chiami? ")',
+      'print(f"Ciao, {nome}!")',
+      'eta = input("Quanti anni hai? ")',
+      'while not eta:',
+      '    print("Inserisci un numero valido!")',
+      '    eta = input("Quanti anni hai? ")',
+      'eta = int(eta)',
+      'print(f"Hai {eta} anni!")',
+    ].join('\n');
+    const run = await runSandbox('py', code, 40000, '', ['', 'Marco', '', '42']);
+    expect(run.msg.error).toBeNull();
+    expect(run.msg.ok).toBe(true);
+    expect(run.msg.phase).toBe('run');
+    expect(run.loaded).toEqual(['./py/skulpt.min.js', './py/skulpt-stdlib.js']);
+    expect(run.asked).toEqual(['prompt', 'prompt', 'prompt', 'prompt']);
+    expect(run.prompts).toEqual(['Come ti chiami? ', 'Come ti chiami? ', 'Quanti anni hai? ', 'Quanti anni hai? ']);
+    expect(textOf(run.msg)).toContain('Ciao, Marco!');
+    expect(textOf(run.msg)).toContain('Hai 42 anni!');
+    expect(textOf(run.msg)).toContain('Inserisci un nome valido!');
+    expect(textOf(run.msg)).toContain('Inserisci un numero valido!');
+
+    const libs = await runSandbox('py', 'import math\nimport random\nprint(math.sqrt(16))\nprint(1 <= random.randint(1, 3) <= 3)\nprint("-".join(str(i) for i in range(3)))');
+    expect(libs.msg.ok).toBe(true);
+    expect(libs.asked).toEqual([]);
+    const libsOut = textOf(libs.msg);
+    expect(libsOut).toContain('4.0');
+    expect(libsOut).toContain('True');
+    expect(libsOut).toContain('0-1-2');
+
+    const cancelled = await runSandbox('py', 'x = input("Nome? ")\nprint(x)');
+    expect(cancelled.msg.ok).toBe(false);
+    expect(cancelled.msg.error).toContain('Input esaurito');
+    expect(cancelled.asked).toEqual(['prompt']);
+
+    const division = await runSandbox('py', 'print("prima")\nx = 1 / 0\nprint("dopo")');
+    expect(division.msg.ok).toBe(false);
+    expect(division.msg.phase).toBe('run');
+    expect(division.msg.error).toContain('ZeroDivisionError');
+    expect(textOf(division.msg)).toContain('prima');
+
+    const syntax = await runSandbox('py', 'print("ciao"');
+    expect(syntax.msg.ok).toBe(false);
+    expect(syntax.msg.phase).toBe('compile');
+    expect(syntax.msg.error).toContain('SyntaxError');
+  });
+
+  it('chiude la sandbox Python a filesystem e moduli di sistema', async () => {
+    const file = await runSandbox('py', 'print(open("/etc/passwd").read())');
+    expect(file.msg.ok).toBe(false);
+    expect(file.msg.error).toBeTruthy();
+    expect(textOf(file.msg)).not.toContain('root:');
+    const os = await runSandbox('py', 'import os\nprint(os.listdir("/"))');
+    expect(os.msg.ok).toBe(false);
+    expect(os.msg.error).toContain('NotImplementedError');
+    const socket = await runSandbox('py', 'import socket');
+    expect(socket.msg.ok).toBe(false);
+    expect(socket.msg.error).toContain('NotImplementedError');
   });
 
   it('rifiuta token corti, fonti estranee e codice oltre il limite', () => {

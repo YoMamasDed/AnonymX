@@ -13,7 +13,7 @@ const scope = self.registration.scope;
 const urlOf = (path: string): string => new URL(path, scope).href;
 const INDEX_URL = urlOf('index.html');
 const SHELL_URLS: string[] = __PRECACHE__.map(([path]) => urlOf(path));
-const TS_URLS = new Set([urlOf('ts/typescript.js'), urlOf('ts/ts-libs.js')]);
+const TS_URLS = new Set([urlOf('ts/typescript.js'), urlOf('ts/ts-libs.js'), urlOf('py/skulpt.min.js'), urlOf('py/skulpt-stdlib.js')]);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
