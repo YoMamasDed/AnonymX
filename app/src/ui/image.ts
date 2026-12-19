@@ -1,7 +1,23 @@
+import { encodeGif } from '../core/gif';
 import { UserError } from '../domain/engine';
 import { LIMITS } from '../domain/types';
+import {
+  SLOT_ASPECT,
+  animPlans,
+  clampClip,
+  cropHeight,
+  delayForFps,
+  sampleTimes,
+  sourceRect,
+  type Clip,
+  type Crop,
+  type EditSlot,
+} from './media-edit';
 
 export type PreparedImage = { data: Uint8Array; mime: 'image/webp' | 'image/jpeg' };
+export type PreparedAnimation = { data: Uint8Array; mime: 'image/gif' };
+
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 
 const SIZES = { pfp: [256, 256], banner: [600, 200] } as const;
 
@@ -45,4 +61,108 @@ export async function prepareImage(file: File, slot: 'pfp' | 'banner'): Promise<
   } finally {
     bitmap.close();
   }
+}
+
+function loadVideo(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const ok = () => {
+      cleanup();
+      resolve();
+    };
+    const fail = () => {
+      cleanup();
+      reject(new UserError('Formato video non supportato dal browser.'));
+    };
+    const cleanup = () => {
+      video.removeEventListener('loadeddata', ok);
+      video.removeEventListener('error', fail);
+    };
+    video.addEventListener('loadeddata', ok);
+    video.addEventListener('error', fail);
+    video.load();
+  });
+}
+
+function seekVideo(video: HTMLVideoElement, seconds: number, fallbackMs: number): Promise<void> {
+  if (Math.abs(video.currentTime - seconds) < 0.005 && video.readyState >= 2) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      video.removeEventListener('seeked', finish);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, fallbackMs);
+    video.addEventListener('seeked', finish);
+    try {
+      video.currentTime = seconds;
+    } catch {
+      finish();
+    }
+  });
+}
+
+export async function prepareVideoAnimation(
+  file: File,
+  slot: EditSlot,
+  crop: Crop,
+  clip: Clip,
+  onProgress?: (fraction: number) => void,
+): Promise<PreparedAnimation> {
+  if (file.size > MAX_VIDEO_BYTES) throw new UserError('Video troppo pesante da elaborare.');
+  const url = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.setAttribute('playsinline', '');
+  video.src = url;
+  try {
+    await loadVideo(video);
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) throw new UserError("Non riesco a leggere il video.");
+    const rawTotal = Number.isFinite(video.duration) ? video.duration * 1000 : clip.startMs + clip.durationMs;
+    const total = Math.max(clip.startMs + clip.durationMs, rawTotal);
+    const chosen = clampClip(clip.startMs, clip.durationMs, total);
+    const aspect = SLOT_ASPECT[slot];
+    const rect = sourceRect(crop, aspect, vw, vh);
+    const plans = animPlans(slot);
+    const canvas = document.createElement('canvas');
+    for (let p = 0; p < plans.length; p++) {
+      const plan = plans[p]!;
+      canvas.width = plan.width;
+      canvas.height = plan.height;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new UserError('Elaborazione delle immagini non disponibile.');
+      const times = sampleTimes(chosen, plan.fps);
+      const frames: ImageData[] = [];
+      for (let i = 0; i < times.length; i++) {
+        await seekVideo(video, times[i]! / 1000, 1500);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, plan.width, plan.height);
+        frames.push(ctx.getImageData(0, 0, plan.width, plan.height));
+        onProgress?.((p + (i + 1) / times.length) / plans.length);
+      }
+      const delayCs = delayForFps(plan.fps);
+      const gif = encodeGif(plan.width, plan.height, frames.map((f) => ({ data: f.data, delayCs })), { colors: plan.colors });
+      if (gif.length <= LIMITS.animatedBytes - 256) return { data: gif, mime: 'image/gif' };
+    }
+    throw new UserError('Non riesco a ridurre il video abbastanza. Prova con una clip più corta o un ritaglio più piccolo.');
+  } finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function aspectOfSlot(slot: EditSlot): number {
+  return SLOT_ASPECT[slot];
+}
+
+export function cropFractionHeight(crop: Crop, slot: EditSlot, vw: number, vh: number): number {
+  return cropHeight(crop, SLOT_ASPECT[slot], vw, vh);
 }

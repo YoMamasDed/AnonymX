@@ -55,6 +55,17 @@ export function useOwnImage(slot: ImageSlot): string | null {
   return useObjectUrl(async () => (has && s ? s.messenger.getOwnImage(slot) : undefined), [slot, has, p?.rev, s]);
 }
 
+export function useContactFrame(contactId: string): string {
+  const c = contacts.value.find((x) => x.id === contactId);
+  const s = session.value;
+  if (!c || !s || !c.frame) return '';
+  return s.messenger.getContactFrame(contactId);
+}
+
+export function useOwnFrame(): string {
+  return ownProfile.value?.frame ?? '';
+}
+
 export function useNow(everyMs = 30_000): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {

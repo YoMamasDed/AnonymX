@@ -50,6 +50,13 @@ async function pair(options: { a?: PeerOptions; b?: PeerOptions } = {}): Promise
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
 
+function fakeGif(size: number, salt = 1): Uint8Array {
+  const b = new Uint8Array(size);
+  b.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00]);
+  for (let i = 10; i < size; i++) b[i] = (i * salt) & 0xff;
+  return b;
+}
+
 describe('livelli e foto profilo', () => {
   it('le foto si scambiano solo se entrambi si considerano almeno Amici, e spariscono se la fiducia viene tolta', async () => {
     const { alice, bob } = await pair();
@@ -128,6 +135,140 @@ describe('livelli e foto profilo', () => {
     const still = (await bob.m.getContactImage(alice.m.fingerprint, 'pfp'))!;
     expect(sameBytes(still.data, good)).toBe(true);
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'banner')).toBeUndefined();
+  });
+});
+
+describe('cornici e GIF animate del profilo', () => {
+  it('la cornice si scambia solo tra amici reciproci e sparisce togliendo la fiducia', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.setOwnFrame('a-07');
+    await quiet(300);
+    expect(bob.m.getContactFrame(alice.m.fingerprint)).toBe('');
+
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === 'a-07', 'Bob vede la cornice di Alice');
+    expect(bob.m.getContact(alice.m.fingerprint)!.frame).toBe('a-07');
+
+    await bob.m.setOwnFrame('f-05');
+    await waitUntil(() => alice.m.getContactFrame(bob.m.fingerprint) === 'f-05', 'Alice vede la cornice di Bob');
+
+    await alice.m.setOwnFrame('f-12');
+    await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === 'f-12', 'cornice aggiornata');
+    await alice.m.setOwnFrame(null);
+    await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === '', 'cornice rimossa');
+    expect(bob.m.getContact(alice.m.fingerprint)!.frame).toBe('');
+    await alice.m.setOwnFrame('a-20');
+    await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === 'a-20', 'cornice impostata di nuovo');
+
+    await bob.m.setLevel(alice.m.fingerprint, 'unknown');
+    expect(bob.m.getContactFrame(alice.m.fingerprint)).toBe('');
+    expect(bob.m.getContact(alice.m.fingerprint)!.frame).toBe('');
+    await waitUntil(() => alice.m.getContactFrame(bob.m.fingerprint) === '', 'la cornice di Bob esce dalla vista di Alice');
+    expect(alice.m.getContact(bob.m.fingerprint)!.frame).toBe('');
+
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === 'a-20', 'la cornice di Alice torna');
+    await waitUntil(() => alice.m.getContactFrame(bob.m.fingerprint) === 'f-05', 'la cornice di Bob torna');
+  });
+
+  it('il destinatario scarta cornici non permesse o malformate, e il mittente non può usarle da ospite', async () => {
+    const { alice, bob } = await pair();
+    await forgeSend(alice, bob.m.fingerprint, { k: 'frame', id: 'a-01', rev: 99 });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'messaggio consumato');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await quiet(300);
+    expect(bob.m.getContactFrame(alice.m.fingerprint)).toBe('');
+    expect(bob.m.getContact(alice.m.fingerprint)!.frame).toBe('');
+
+    await expect(alice.m.setOwnFrame('Cornice!')).rejects.toBeInstanceOf(UserError);
+    await expect(alice.m.setOwnFrame('x'.repeat(40))).rejects.toThrow(/Cornice non valida/);
+    await alice.m.setOwnFrame('f-01');
+    expect(alice.m.getProfile().frame).toBe('f-01');
+    const rev = alice.m.getProfile().rev;
+    await alice.m.setOwnFrame('f-01');
+    expect(alice.m.getProfile().rev).toBe(rev);
+
+    const gus = await mk('Gus', { kind: 'guest' });
+    await expect(gus.m.setOwnFrame('f-01')).rejects.toThrow(/ospiti/);
+  });
+
+  it('una GIF animata grande viaggia a blocchi e viene riassemblata integra', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    const big = fakeGif(70_000);
+    expect(big.length).toBeGreaterThan(LIMITS.imageChunkBytes * 2);
+    expect(big.length).toBeLessThanOrEqual(LIMITS.animatedBytes);
+    await alice.m.setOwnImage('banner', big, 'image/gif');
+    expect(alice.m.getProfile().bannerMime).toBe('image/gif');
+
+    await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'banner')) !== undefined, 'Bob riceve la GIF animata');
+    const seen = (await bob.m.getContactImage(alice.m.fingerprint, 'banner'))!;
+    expect(seen.mime).toBe('image/gif');
+    expect(sameBytes(seen.data, big)).toBe(true);
+    expect(bob.m.getContact(alice.m.fingerprint)!.hasBanner).toBe(true);
+
+    const small = fakeGif(400, 3);
+    await alice.m.setOwnImage('pfp', small, 'image/gif');
+    await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'Bob riceve la GIF piccola');
+    const seenPfp = (await bob.m.getContactImage(alice.m.fingerprint, 'pfp'))!;
+    expect(sameBytes(seenPfp.data, small)).toBe(true);
+  });
+
+  it('blocchi incompleti, manomessi o con numero errato non producono alcuna immagine', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    const part = LIMITS.imageChunkBytes;
+    const gif = fakeGif(part * 2, 5);
+    const c0 = gif.subarray(0, part);
+    const c1 = gif.subarray(part);
+    const bad = new Uint8Array(c0);
+    bad[0] = 0x00;
+
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(c0), rev: 50, part: 0, parts: 2 });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'primo blocco consumato');
+    await quiet(200);
+    expect(await bob.m.getContactImage(alice.m.fingerprint, 'banner')).toBeUndefined();
+
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(bad), rev: 51, part: 0, parts: 2 });
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(c1), rev: 51, part: 1, parts: 2 });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'blocchi manomessi consumati');
+    await quiet(200);
+    expect(await bob.m.getContactImage(alice.m.fingerprint, 'banner')).toBeUndefined();
+    expect(bob.m.getContact(alice.m.fingerprint)!.hasBanner).toBe(false);
+
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(c0), rev: 52, part: 0, parts: 3 });
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(c1), rev: 52, part: 2, parts: 3 });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'blocchi con indice mancante consumati');
+    await quiet(200);
+    expect(await bob.m.getContactImage(alice.m.fingerprint, 'banner')).toBeUndefined();
+
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(c0), rev: 53, part: 0, parts: 2 });
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'banner', mime: 'image/gif', data: b64(c1), rev: 53, part: 1, parts: 2 });
+    await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'banner')) !== undefined, 'blocchi corretti riassemblati');
+    expect(sameBytes((await bob.m.getContactImage(alice.m.fingerprint, 'banner'))!.data, gif)).toBe(true);
+  });
+
+  it('una GIF a blocchi non permessa o con tipo sbagliato viene ignorata', async () => {
+    const { alice, bob } = await pair();
+    const part = LIMITS.imageChunkBytes;
+    const gif = fakeGif(part * 2, 9);
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/gif', data: b64(gif.subarray(0, part)), rev: 1, part: 0, parts: 2 });
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/gif', data: b64(gif.subarray(part)), rev: 1, part: 1, parts: 2 });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'consumato');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await quiet(300);
+    expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
+
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(gif.subarray(0, part)), rev: 7, part: 0, parts: 2 });
+    await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(gif.subarray(part)), rev: 7, part: 1, parts: 2 });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'consumato');
+    await quiet(200);
+    expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
   });
 });
 

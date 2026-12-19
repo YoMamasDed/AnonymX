@@ -4,7 +4,7 @@ import { LEVEL_LABEL, type Contact, type Level, type MessageStatus, type StoredM
 import type { ConnectionState } from '../net/signaling';
 import { Avatar, Badge } from './components';
 import { formatTime } from './format';
-import { useContactImage } from './hooks';
+import { useContactFrame, useContactImage } from './hooks';
 import { Icon, type IconName } from './icons';
 import { connection } from './state';
 
@@ -32,7 +32,8 @@ export function MessageMeta({ m, children }: { m: Pick<StoredMessage, 'ts' | 'di
 
 export function ContactAvatar({ contact, size = 46 }: { contact: Pick<Contact, 'id' | 'name'>; size?: number }) {
   const src = useContactImage(contact.id, 'pfp');
-  return <Avatar id={contact.id} size={size} src={src} alt="" />;
+  const frame = useContactFrame(contact.id);
+  return <Avatar id={contact.id} size={size} src={src} alt="" frame={frame} />;
 }
 
 export function statusOf(state: ConnectionState): { tone: 'ok' | 'wait' | 'off'; label: string } {

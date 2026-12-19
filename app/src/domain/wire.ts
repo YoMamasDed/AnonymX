@@ -231,6 +231,9 @@ export function parseAcceptBody(senderEd: Uint8Array, myEd: Uint8Array, body: Ui
 export type ImageSlot = 'pfp' | 'banner';
 export type WipeOp = 'req' | 'ack' | 'nack';
 
+const FRAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const isFrameId = (s: unknown): s is string => typeof s === 'string' && FRAME_RE.test(s);
+
 export type RtcPurpose = 'xfer' | 'call';
 export type RtcOp = 'offer' | 'ring' | 'answer' | 'end';
 export const RTC_REASONS = ['declined', 'busy', 'denied', 'notfound', 'failed', 'hangup', 'timeout', 'done'] as const;
@@ -266,7 +269,8 @@ export type AppMessage =
   | { k: 'ack'; mids: string[] }
   | { k: 'lvl'; level: Level }
   | { k: 'prof'; name: string; bio: string; rev: number; clear?: ImageSlot[] }
-  | { k: 'img'; slot: ImageSlot; mime: string; data: string; rev: number }
+  | { k: 'frame'; id: string; rev: number }
+  | { k: 'img'; slot: ImageSlot; mime: string; data: string; rev: number; part?: number; parts?: number }
   | { k: 'wipe'; op: WipeOp; wid: string }
   | { k: 'viewed'; tid: string }
   | { k: 'grp'; g: GroupPacket }
@@ -276,7 +280,10 @@ export type AppMessage =
 export const MAX_SDP_CHARS = 24_000;
 
 export const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const ANIMATED_IMAGE_MIMES = ['image/gif'] as const;
+export const PROFILE_MIMES = [...IMAGE_MIMES, ...ANIMATED_IMAGE_MIMES] as const;
 const MAX_IMAGE_B64 = Math.ceil((LIMITS.imageBytes * 4) / 3) + 8;
+const MAX_CHUNK_B64 = Math.ceil((LIMITS.imageChunkBytes * 4) / 3) + 8;
 
 export function encodeAppMessage(m: AppMessage): Bytes {
   return utf8(JSON.stringify(m));
@@ -322,13 +329,26 @@ export function parseAppMessage(bytes: Uint8Array): AppMessage | null {
       }
       return { k: 'prof', name: o.name, bio: o.bio, rev: o.rev, ...(clear ? { clear } : {}) };
     }
-    case 'img':
-      return (o.slot === 'pfp' || o.slot === 'banner') &&
-        typeof o.mime === 'string' && (IMAGE_MIMES as readonly string[]).includes(o.mime) &&
-        str(o.data, MAX_IMAGE_B64) && o.data.length > 0 &&
-        typeof o.rev === 'number' && Number.isSafeInteger(o.rev) && o.rev >= 0
-        ? { k: 'img', slot: o.slot, mime: o.mime, data: o.data, rev: o.rev }
+    case 'frame':
+      return (o.id === '' || isFrameId(o.id)) && typeof o.rev === 'number' && Number.isSafeInteger(o.rev) && o.rev >= 0
+        ? { k: 'frame', id: o.id, rev: o.rev }
         : null;
+    case 'img': {
+      const slot = o.slot;
+      if (slot !== 'pfp' && slot !== 'banner') return null;
+      if (typeof o.mime !== 'string' || typeof o.rev !== 'number' || !Number.isSafeInteger(o.rev) || o.rev < 0) return null;
+      if (typeof o.data !== 'string' || o.data.length === 0) return null;
+      if (o.part === undefined && o.parts === undefined) {
+        if (!(PROFILE_MIMES as readonly string[]).includes(o.mime) || o.data.length > MAX_IMAGE_B64) return null;
+        return { k: 'img', slot, mime: o.mime, data: o.data, rev: o.rev };
+      }
+      const part = o.part;
+      const parts = o.parts;
+      if (!(ANIMATED_IMAGE_MIMES as readonly string[]).includes(o.mime)) return null;
+      if (typeof part !== 'number' || typeof parts !== 'number' || !Number.isInteger(part) || !Number.isInteger(parts)) return null;
+      if (parts < 1 || parts > LIMITS.imageParts || part < 0 || part >= parts || o.data.length > MAX_CHUNK_B64) return null;
+      return { k: 'img', slot, mime: o.mime, data: o.data, rev: o.rev, part, parts };
+    }
     case 'wipe':
       return (o.op === 'req' || o.op === 'ack' || o.op === 'nack') && isWid(o.wid)
         ? { k: 'wipe', op: o.op, wid: o.wid }

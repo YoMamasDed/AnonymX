@@ -48,6 +48,7 @@ import {
   encodeAppMessage,
   encodeInner,
   encodeSigBody,
+  isFrameId,
   newId16,
   parseAcceptBody,
   parseAppMessage,
@@ -77,6 +78,15 @@ export interface OwnProfile {
   hasBanner: boolean;
   pfpMime: string;
   bannerMime: string;
+  frame: string;
+}
+
+interface ImageAssembly {
+  rev: number;
+  mime: string;
+  parts: number;
+  chunks: Array<Bytes | undefined>;
+  received: number;
 }
 
 export type MessengerEvent =
@@ -139,12 +149,15 @@ function preview(m: { kind: string; text: string; media?: MediaRef }): string {
   return [...m.text.replace(/\s+/g, ' ')].slice(0, 60).join('');
 }
 
-function sniffImage(b: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+type ImageMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
+
+function sniffImage(b: Uint8Array): ImageMime | null {
   if (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
   if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
   if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
     return 'image/webp';
   }
+  if (b.length > 12 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) return 'image/gif';
   return null;
 }
 
@@ -182,6 +195,7 @@ export class Messenger {
   private deliverBacklog = 0;
   private inboxFullNotified = false;
   private readonly pendingAcks = new Map<string, Set<string>>();
+  private readonly imgInbox = new Map<string, ImageAssembly>();
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private readonly media: MediaService;
@@ -203,6 +217,7 @@ export class Messenger {
       hasBanner: false,
       pfpMime: '',
       bannerMime: '',
+      frame: '',
     };
     const host = this.rtcHost();
     this.media = new MediaService({
@@ -270,13 +285,16 @@ export class Messenger {
       s.get<OwnProfile>('kv', 'profile'),
       s.get<{ ids: string[] }>('kv', 'seen-req'),
     ]);
-    for (const c of contacts) this.contacts.set(c.id, c);
+    for (const c of contacts) {
+      if (typeof c.frame !== 'string') c.frame = '';
+      this.contacts.set(c.id, c);
+    }
     for (const r of incoming) this.incoming.set(r.id, r);
     for (const r of outgoing) this.outgoing.set(r.reqId, r);
     for (const i of outbox) this.outbox.set(i.mid, i);
     for (const b of blocked) this.blocked.add(b.id);
     if (settings) this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    if (profile) this.profile = profile;
+    if (profile) this.profile = { ...profile, frame: typeof profile.frame === 'string' ? profile.frame : '' };
     else await s.put('kv', 'profile', this.profile);
     this.seenReqIds = seen?.ids ?? [];
     await this.pruneExpiredRequests();
@@ -420,6 +438,28 @@ export class Messenger {
     return row && mime ? { mime, data: row.data } : undefined;
   }
 
+  getContactFrame(contactId: string): string {
+    const c = this.contacts.get(contactId);
+    if (!c || !c.frame) return '';
+    if (!allowed('profileImages', c.levelIGive, c.kind, this.kind)) return '';
+    if (!allowed('profileImages', c.levelTheyGive, c.kind, this.kind)) return '';
+    return c.frame;
+  }
+
+  async setOwnFrame(frame: string | null): Promise<void> {
+    if (this.kind === 'guest') throw new UserError('Gli ospiti non possono avere una cornice profilo.');
+    const id = frame ?? '';
+    if (id !== '' && !isFrameId(id)) throw new UserError('Cornice non valida.');
+    return this.ops.run(async () => {
+      if (id === this.profile.frame) return;
+      const next = { ...this.profile, rev: this.profile.rev + 1, frame: id };
+      await this.storage.put('kv', 'profile', next);
+      this.profile = next;
+      this.emit({ type: 'profile' });
+      await this.broadcastProfile({ frame: true });
+    });
+  }
+
   safetyNumberFor(contactId: string): string | null {
     const c = this.contacts.get(contactId);
     return c ? safetyNumber(this.identity.publicKey, fromB64u(c.ed)) : null;
@@ -453,8 +493,9 @@ export class Messenger {
   async setOwnImage(slot: ImageSlot, data: Uint8Array, mime: string): Promise<void> {
     if (this.kind === 'guest') throw new UserError('Gli ospiti non possono avere foto profilo.');
     const sniffed = sniffImage(data);
-    if (!sniffed || sniffed !== mime) throw new UserError("Formato immagine non supportato (usa JPEG, PNG o WebP).");
-    if (data.length > LIMITS.imageBytes) throw new UserError(`Immagine troppo grande (massimo ${LIMITS.imageBytes / 1024} KB).`);
+    if (!sniffed || sniffed !== mime) throw new UserError('Formato immagine non supportato (usa JPEG, PNG, WebP o GIF).');
+    const max = mime === 'image/gif' ? LIMITS.animatedBytes : LIMITS.imageBytes;
+    if (data.length > max) throw new UserError(`Immagine troppo grande (massimo ${max / 1024} KB).`);
     return this.ops.run(async () => {
       const next = {
         ...this.profile,
@@ -1070,6 +1111,7 @@ export class Messenger {
         return { result: undefined, ops: [{ table: 'contacts', id: c.id, delete: true }] };
       });
       for (const item of [...this.outbox.values()]) if (item.to === c.id) this.outbox.delete(item.mid);
+      this.dropImageInbox(c.id);
       this.contacts.delete(c.id);
       this.emit({ type: 'contacts' });
       await this.storage.rekey();
@@ -1144,7 +1186,7 @@ export class Messenger {
     this.contacts.set(next.id, next);
   }
 
-  private async broadcastProfile(options: { image?: ImageSlot; clear?: ImageSlot[] } = {}): Promise<void> {
+  private async broadcastProfile(options: { image?: ImageSlot; frame?: boolean; clear?: ImageSlot[] } = {}): Promise<void> {
     for (const c of [...this.contacts.values()]) {
       if (c.state !== 'active') continue;
       const prof: AppMessage = {
@@ -1157,31 +1199,53 @@ export class Messenger {
       try {
         await this.queueApp(c.id, prof, { type: 'msg' });
         if (options.image) await this.sendProfileImagesIfEligible(c.id, options.image);
+        else if (options.frame) await this.sendProfileImagesIfEligible(c.id, 'frame');
       } catch {
       }
     }
     this.requestFlush(true);
   }
 
-  private async sendProfileImagesIfEligible(contactId: string, only?: ImageSlot): Promise<void> {
+  private async sendProfileImagesIfEligible(contactId: string, only?: ImageSlot | 'frame'): Promise<void> {
     const c = this.contacts.get(contactId);
     if (!c || c.state !== 'active') return;
     if (!allowed('profileImages', c.levelIGive, c.kind, this.kind)) return;
     if (!allowed('profileImages', c.levelTheyGive, c.kind, this.kind)) return;
+    const rev = this.profile.rev;
+    if (!only || only === 'frame') {
+      await this.queueApp(c.id, { k: 'frame', id: this.profile.frame, rev }, { type: 'msg' });
+    }
     for (const slot of ['pfp', 'banner'] as const) {
-      if (only && slot !== only) continue;
+      if (only === 'frame' || (only && slot !== only)) continue;
       const has = slot === 'pfp' ? this.profile.hasPfp : this.profile.hasBanner;
       if (!has) continue;
       const row = await this.storage.get<{ data: Bytes }>('own-img', slot);
       const mime = slot === 'pfp' ? this.profile.pfpMime : this.profile.bannerMime;
       if (!row || !mime) continue;
-      await this.queueApp(c.id, { k: 'img', slot, mime, data: b64(row.data), rev: this.profile.rev }, { type: 'msg' });
+      if (row.data.length <= LIMITS.imageChunkBytes) {
+        await this.queueApp(c.id, { k: 'img', slot, mime, data: b64(row.data), rev }, { type: 'msg' });
+        continue;
+      }
+      const parts = Math.ceil(row.data.length / LIMITS.imageChunkBytes);
+      if (parts > LIMITS.imageParts) continue;
+      for (let part = 0; part < parts; part++) {
+        const chunk = row.data.subarray(part * LIMITS.imageChunkBytes, (part + 1) * LIMITS.imageChunkBytes);
+        await this.queueApp(c.id, { k: 'img', slot, mime, data: b64(chunk), rev, part, parts }, { type: 'msg' });
+      }
+    }
+  }
+
+  private dropImageInbox(contactId: string): void {
+    for (const key of [...this.imgInbox.keys()]) {
+      if (key.startsWith(`${contactId}:`)) this.imgInbox.delete(key);
     }
   }
 
   private dropImages(c: Contact): VaultOp[] {
     c.hasPfp = false;
     c.hasBanner = false;
+    c.frame = '';
+    this.dropImageInbox(c.id);
     return [
       { table: 'img', id: `${c.id}:pfp`, delete: true },
       { table: 'img', id: `${c.id}:banner`, delete: true },
@@ -1560,6 +1624,7 @@ export class Messenger {
             levelTheyGive: 'unknown',
             verified: false,
             bio: '',
+            frame: '',
             hasPfp: false,
             hasBanner: false,
             profRev: 0,
@@ -1682,6 +1747,7 @@ export class Messenger {
               levelTheyGive: app.level,
               verified: false,
               bio: '',
+              frame: '',
               hasPfp: false,
               hasBanner: false,
               profRev: 0,
@@ -1841,7 +1907,7 @@ export class Messenger {
           if (!allowed('media', app.level, peerKind, this.kind)) this.media.abortContact(cid);
           if (!allowed('voiceCall', app.level, peerKind, this.kind)) this.calls.abortContact(cid);
         });
-        if ((c.hasPfp || c.hasBanner) && !allowed('profileImages', app.level, c.kind, this.kind)) {
+        if ((c.hasPfp || c.hasBanner || c.frame) && !allowed('profileImages', app.level, c.kind, this.kind)) {
           fx.ops.push(...this.dropImages(c));
         }
         fx.after.push(() => void this.ops.run(() => this.sendProfileImagesIfEligible(c.id)).catch(() => undefined));
@@ -1859,11 +1925,54 @@ export class Messenger {
           if (slot === 'pfp') c.hasPfp = false;
           else c.hasBanner = false;
         }
+        this.dropImageInbox(c.id);
+        break;
+      }
+      case 'frame': {
+        if (app.rev < c.profRev) break;
+        if (!allowed('profileImages', c.levelIGive, c.kind, this.kind)) break;
+        if (!allowed('profileImages', c.levelTheyGive, c.kind, this.kind)) break;
+        c.frame = app.id;
         break;
       }
       case 'img': {
         if (!allowed('profileImages', c.levelIGive, c.kind, this.kind)) break;
+        if (!allowed('profileImages', c.levelTheyGive, c.kind, this.kind)) break;
         if (app.rev < c.profRev) break;
+        const key = `${c.id}:${app.slot}`;
+        if (app.part !== undefined && app.parts !== undefined) {
+          let chunk: Bytes;
+          try {
+            chunk = fromB64(app.data);
+          } catch {
+            break;
+          }
+          if (chunk.length === 0 || chunk.length > LIMITS.imageChunkBytes) break;
+          let asm = this.imgInbox.get(key);
+          if (!asm || asm.rev !== app.rev || asm.parts !== app.parts || asm.mime !== app.mime) {
+            asm = { rev: app.rev, mime: app.mime, parts: app.parts, chunks: new Array<Bytes | undefined>(app.parts), received: 0 };
+            this.imgInbox.set(key, asm);
+          }
+          if (!asm.chunks[app.part]) {
+            asm.chunks[app.part] = chunk;
+            asm.received++;
+          }
+          if (asm.received < asm.parts) break;
+          this.imgInbox.delete(key);
+          const total = asm.chunks.reduce((n, x) => n + (x?.length ?? 0), 0);
+          if (total > LIMITS.animatedBytes) break;
+          const data = new Uint8Array(total);
+          let offset = 0;
+          for (const x of asm.chunks) {
+            data.set(x!, offset);
+            offset += x!.length;
+          }
+          if (sniffImage(data) !== asm.mime) break;
+          fx.ops.push({ table: 'img', id: key, value: { mime: asm.mime, data } });
+          if (app.slot === 'pfp') c.hasPfp = true;
+          else c.hasBanner = true;
+          break;
+        }
         let data: Bytes;
         try {
           data = fromB64(app.data);
@@ -1873,7 +1982,7 @@ export class Messenger {
         if (data.length === 0 || data.length > LIMITS.imageBytes) break;
         const real = sniffImage(data);
         if (!real || real !== app.mime) break;
-        fx.ops.push({ table: 'img', id: `${c.id}:${app.slot}`, value: { mime: real, data } });
+        fx.ops.push({ table: 'img', id: key, value: { mime: real, data } });
         if (app.slot === 'pfp') c.hasPfp = true;
         else c.hasBanner = true;
         break;

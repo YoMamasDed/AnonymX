@@ -1,5 +1,5 @@
 import { Avatar, Badge, Button, PageBar, confirmDialog } from '../components';
-import { useOwnImage } from '../hooks';
+import { useOwnFrame, useOwnImage } from '../hooks';
 import { findLanguage, type I18nKey } from '../i18n';
 import { Icon, type IconName } from '../icons';
 import { ConnectionStatus } from '../parts';
@@ -26,6 +26,7 @@ function Menu() {
   const s = session.value;
   const p = ownProfile.value;
   const pfp = useOwnImage('pfp');
+  const frame = useOwnFrame();
   if (!s || !p) return null;
 
   const logout = async () => {
@@ -50,7 +51,7 @@ function Menu() {
         <div class="page-inner">
           <div class="list-group">
             <button type="button" class="list-item" onClick={() => navigate({ name: 'settings', section: 'profile' })}>
-              <Avatar id={engine().fingerprint} size={52} src={pfp} />
+              <Avatar id={engine().fingerprint} size={52} src={pfp} frame={frame} />
               <span class="list-item-text">
                 <span class="list-item-title">{p.name}</span>
                 <span class="list-item-sub">

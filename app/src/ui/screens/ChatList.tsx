@@ -4,7 +4,7 @@ import type { Group } from '../../domain/groups';
 import type { Contact } from '../../domain/types';
 import { Avatar, Badge, Button, Empty, IconButton } from '../components';
 import { listTime } from '../format';
-import { useOwnImage } from '../hooks';
+import { useOwnFrame, useOwnImage } from '../hooks';
 import { Icon } from '../icons';
 import { ConnectionStatus, ContactAvatar, LevelBadge } from '../parts';
 import { contactName, contacts, groups, incoming, navigate, ownProfile, route, session, t } from '../state';
@@ -109,6 +109,7 @@ export function ChatList() {
   const s = session.value;
   const isGuest = s?.kind === 'guest';
   const mePfp = useOwnImage('pfp');
+  const meFrame = useOwnFrame();
   const requestCount = incoming.value.length;
 
   const items = useMemo<FeedItem[]>(() => {
@@ -134,7 +135,7 @@ export function ChatList() {
     <>
       <header class="topbar">
         <button type="button" class="me" onClick={() => navigate({ name: 'settings', section: 'profile' })} aria-label="Il mio profilo e le impostazioni">
-          <Avatar id={s?.messenger.fingerprint ?? 'me'} size={40} src={mePfp} />
+          <Avatar id={s?.messenger.fingerprint ?? 'me'} size={40} src={mePfp} frame={meFrame} />
           <span class="me-text">
             <span class="me-name truncate">{profile?.name ?? ''}</span>
             <ConnectionStatus />

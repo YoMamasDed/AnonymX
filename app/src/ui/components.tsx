@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
+import { frameMarkup } from './frames';
 import { Icon, type IconName } from './icons';
 import { dismissToast, toasts } from './state';
 
@@ -231,32 +232,68 @@ function hashString(text: string): number[] {
   return out;
 }
 
-export function Avatar({ id, size = 44, src, alt = '' }: { id: string; size?: number; src?: string | null; alt?: string }) {
-  if (src) return <img class="avatar" src={src} width={size} height={size} alt={alt} style={{ width: `${size}px`, height: `${size}px` }} />;
-  const [a, b, c] = hashString(id);
-  const hue = (a! >>> 4) % 360;
-  let d = '';
-  let bits = b! ^ (c! << 3);
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 3; col++) {
-      if ((bits & 1) === 1) {
-        d += `M${col} ${row}h1v1h-1z`;
-        if (col < 2) d += `M${4 - col} ${row}h1v1h-1z`;
-      }
-      bits = (bits >>> 1) | (bits << 31);
-    }
-  }
+export function FrameArt({ id, size }: { id: string; size?: number }) {
   return (
     <svg
-      class="avatar avatar-identicon"
-      viewBox="-1.1 -1.1 7.2 7.2"
+      class="avatar-frame"
+      viewBox="0 0 100 100"
       width={size}
       height={size}
-      {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': 'true' })}
-      style={{ width: `${size}px`, height: `${size}px`, ['--hue' as string]: String(hue) }}
-    >
-      <path d={d} />
-    </svg>
+      aria-hidden="true"
+      focusable="false"
+      dangerouslySetInnerHTML={{ __html: frameMarkup(id) }}
+    />
+  );
+}
+
+export function Avatar({ id, size = 44, src, alt = '', frame }: { id: string; size?: number; src?: string | null; alt?: string; frame?: string | null }) {
+  const markup = frame ? frameMarkup(frame) : '';
+  const inner = markup ? Math.round(size * 0.72) : size;
+  const base = src ? (
+    <img class="avatar" src={src} width={inner} height={inner} alt={alt} style={{ width: `${inner}px`, height: `${inner}px` }} />
+  ) : (
+    (() => {
+      const [a, b, c] = hashString(id);
+      const hue = (a! >>> 4) % 360;
+      let d = '';
+      let bits = b! ^ (c! << 3);
+      for (let row = 0; row < 5; row++) {
+        for (let col = 0; col < 3; col++) {
+          if ((bits & 1) === 1) {
+            d += `M${col} ${row}h1v1h-1z`;
+            if (col < 2) d += `M${4 - col} ${row}h1v1h-1z`;
+          }
+          bits = (bits >>> 1) | (bits << 31);
+        }
+      }
+      return (
+        <svg
+          class="avatar avatar-identicon"
+          viewBox="-1.1 -1.1 7.2 7.2"
+          width={inner}
+          height={inner}
+          {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': 'true' })}
+          style={{ width: `${inner}px`, height: `${inner}px`, ['--hue' as string]: String(hue) }}
+        >
+          <path d={d} />
+        </svg>
+      );
+    })()
+  );
+  if (!markup) return base;
+  return (
+    <span class="avatar-framed" style={{ width: `${size}px`, height: `${size}px` }}>
+      <span class="avatar-framed-inner">{base}</span>
+      <svg
+        class="avatar-frame"
+        viewBox="0 0 100 100"
+        width={size}
+        height={size}
+        aria-hidden="true"
+        focusable="false"
+        dangerouslySetInnerHTML={{ __html: markup }}
+      />
+    </span>
   );
 }
 

@@ -17,6 +17,7 @@ import {
   encodeAppMessage,
   encodeInner,
   encodeSigBody,
+  isFrameId,
   isMid,
   newId16,
   parseAcceptBody,
@@ -195,6 +196,9 @@ describe('messaggi applicativi', () => {
       { k: 'lvl', level: 'friend' },
       { k: 'prof', name: 'Bob', bio: 'ciao', rev: 2 },
       { k: 'img', slot: 'pfp', mime: 'image/webp', data: 'QUJD', rev: 1 },
+      { k: 'frame', id: 'f-01', rev: 3 },
+      { k: 'frame', id: '', rev: 4 },
+      { k: 'img', slot: 'banner', mime: 'image/gif', data: 'QUJD', rev: 5, part: 0, parts: 2 },
       { k: 'wipe', op: 'req', wid: 'abc_123' },
       { k: 'viewed', tid: mid },
       { k: 'media', tid: mid, t: 'image', mime: 'image/png', size: 100, name: 'Foto', sha: 'A'.repeat(43), w: 10, h: 20, once: true },
@@ -232,6 +236,42 @@ describe('messaggi applicativi', () => {
     expect(p({ k: 'wipe', op: 'drop', wid: 'x' })).toBeNull();
     expect(p({ k: 'wipe', op: 'req', wid: 'ha spazi' })).toBeNull();
     expect(parseAppMessage(new Uint8Array([0xff, 0xfe, 0xfd]))).toBeNull();
+  });
+
+  it('valida il messaggio cornice', () => {
+    const p = (v: unknown) => parseAppMessage(utf8(JSON.stringify(v)));
+    expect(p({ k: 'frame', id: '', rev: 0 })).toEqual({ k: 'frame', id: '', rev: 0 });
+    expect(p({ k: 'frame', id: 'a-50', rev: 12 })).toEqual({ k: 'frame', id: 'a-50', rev: 12 });
+    expect(p({ k: 'frame', id: 'F-01', rev: 1 })).toBeNull();
+    expect(p({ k: 'frame', id: '-f-01', rev: 1 })).toBeNull();
+    expect(p({ k: 'frame', id: 'f-01 x', rev: 1 })).toBeNull();
+    expect(p({ k: 'frame', id: 'f-01', rev: -1 })).toBeNull();
+    expect(p({ k: 'frame', id: 'f-01', rev: 1.5 })).toBeNull();
+    expect(p({ k: 'frame', id: 'f-01' })).toBeNull();
+    expect(p({ k: 'frame', id: 'f'.repeat(33), rev: 1 })).toBeNull();
+    expect(p({ k: 'frame', id: 'a-01', rev: 1, extra: true })).toEqual({ k: 'frame', id: 'a-01', rev: 1 });
+    expect(isFrameId('f-01')).toBe(true);
+    expect(isFrameId('')).toBe(false);
+    expect(isFrameId(42)).toBe(false);
+  });
+
+  it('accetta immagini animate a blocchi solo con tipo GIF e indici coerenti', () => {
+    const p = (v: unknown) => parseAppMessage(utf8(JSON.stringify(v)));
+    const base = { k: 'img', slot: 'pfp', mime: 'image/gif', data: 'QUJD', rev: 2 };
+    expect(p({ ...base, part: 1, parts: 12 })).toEqual({ ...base, part: 1, parts: 12 });
+    expect(p({ ...base, part: 0, parts: 1 })).toEqual({ ...base, part: 0, parts: 1 });
+    expect(p({ ...base, data: 'A'.repeat(35508), part: 0, parts: 2 })).toBeNull();
+    expect(p({ ...base, part: 0, parts: 13 })).toBeNull();
+    expect(p({ ...base, part: 0, parts: 0 })).toBeNull();
+    expect(p({ ...base, part: 2, parts: 2 })).toBeNull();
+    expect(p({ ...base, part: -1, parts: 2 })).toBeNull();
+    expect(p({ ...base, part: 0 })).toBeNull();
+    expect(p({ ...base, parts: 2 })).toBeNull();
+    expect(p({ ...base, part: 0.5, parts: 2 })).toBeNull();
+    expect(p({ ...base, mime: 'image/png', part: 0, parts: 2 })).toBeNull();
+    expect(p({ ...base, mime: 'image/webp', part: 0, parts: 2 })).toBeNull();
+    expect(p({ k: 'img', slot: 'banner', mime: 'image/gif', data: 'QUJD', rev: 0 })).toEqual({ k: 'img', slot: 'banner', mime: 'image/gif', data: 'QUJD', rev: 0 });
+    expect(p({ k: 'img', slot: 'banner', mime: 'image/gif', data: 'A'.repeat(50_000), rev: 0 })).toBeNull();
   });
 });
 

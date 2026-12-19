@@ -36,6 +36,7 @@ export interface Contact {
   levelTheyGive: Level;
   verified: boolean;
   bio: string;
+  frame?: string;
   hasPfp: boolean;
   hasBanner: boolean;
   profRev: number;
@@ -154,6 +155,9 @@ export const LIMITS = {
   requestTextChars: 200,
   messageChars: 2000,
   imageBytes: 30 * 1024,
+  imageChunkBytes: 26 * 1024,
+  imageParts: 12,
+  animatedBytes: 300 * 1024,
   maxPendingIn: 100,
   maxPendingOut: 20,
   requestMaxAgeMs: 30 * 86_400_000,

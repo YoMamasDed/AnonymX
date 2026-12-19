@@ -44,6 +44,7 @@ Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se
 - **Gruppi E2EE multi-canale** (canali di testo, annunci, forum) con **sondaggi** e cifratura per canale.
 - **Chiamate vocali** uno a uno (solo audio, niente video), dirette o via TURN.
 - **Foto «una sola volta»**, stile WhatsApp: non si scaricano da sole, si aprono una volta e poi spariscono dal tuo dispositivo e, tramite una ricevuta, anche da quello di chi le ha inviate. È una cortesia, non una protezione: non blocca gli screenshot né un client modificato.
+- **Profilo personalizzabile**: foto profilo e banner con immagine statica (fino a 30 KB) oppure con una GIF animata ricavata da un video, fino a 300 KB, scegliendo il ritaglio e l'intervallo da usare; 50 cornici statiche e 50 animate attorno all'avatar, visibili agli Amici reciproci insieme a foto e banner.
 - **Richieste di contatto «cieche»**, filtro anti-ospite, cancellazione reciproca delle chat, autodistruzione dell'account per inattività (15/30/90 giorni). Il server scarta in silenzio gli invii non consegnabili, così un invio non serve più a scoprire se qualcuno è online.
 - **Terminale chiuso**: i blocchi di codice condivisi in chat si aprono in una sandbox isolata nel browser; la shell virtuale non esegue nulla sul sistema.
 - **Plugin locali** (temi e filtri WebAssembly isolati, senza rete): [`docs/PLUGIN.md`](docs/PLUGIN.md).
