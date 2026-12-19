@@ -12,7 +12,7 @@ import { WorkerRunner, browserWorkerFactory } from '../plugins/runner';
 import { forgetRememberedCredentials, loadRememberedCredentials, saveRememberedCredentials } from '../core/remember';
 import { VaultCorruptError } from '../core/vault';
 import { setFormatLocale } from './format';
-import { applyDocumentLanguage, translate, type I18nKey } from './i18n';
+import { applyDocumentLanguage, detectBrowserLanguage, translate, type I18nKey } from './i18n';
 import { parseHash, toHash, type Route } from './route';
 import { applyTheme, loadTheme, saveTheme, type Theme } from './theme';
 
@@ -47,9 +47,12 @@ export function defaultServerUrl(): string {
 
 export const language = signal<string | null>(store.get('ax.lang'));
 export const languagePickerOpen = signal(false);
+export const detectedLanguage = detectBrowserLanguage(
+  typeof navigator === 'undefined' ? [] : navigator.languages && navigator.languages.length > 0 ? navigator.languages : [navigator.language],
+);
 
-applyDocumentLanguage(language.value);
-setFormatLocale(language.value);
+applyDocumentLanguage(language.value ?? detectedLanguage);
+setFormatLocale(language.value ?? detectedLanguage);
 
 export function setLanguage(code: string): void {
   const clean = code.trim() || 'en';
@@ -461,7 +464,8 @@ async function attach(s: Session): Promise<void> {
   });
   m.start();
   startPlugins(s);
-  navigate({ name: 'chats' }, true);
+  const invite = route.value.name === 'add' ? route.value.id : undefined;
+  navigate(invite ? { name: 'add', id: invite } : { name: 'chats' }, true);
 }
 
 export async function signInStandard(

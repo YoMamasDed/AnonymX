@@ -51,7 +51,7 @@ export async function startGateway({ dir, port = 8080, host = '127.0.0.1', signa
     'referrer-policy': 'no-referrer',
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-resource-policy': 'same-origin',
-    'permissions-policy': 'camera=(), geolocation=(), payment=(), usb=(), microphone=(self)',
+    'permissions-policy': 'camera=(self), geolocation=(), payment=(), usb=(), microphone=(self)',
     ...(csp ? { 'content-security-policy': `${csp}; frame-ancestors 'none'` } : {}),
   };
 

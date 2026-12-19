@@ -58,6 +58,7 @@ describe('deploy/Caddyfile e app/csp.ts', () => {
 
   it('il microfono è consentito alla sola pagina; fotocamera, posizione e altro restano spenti', () => {
     expect(withoutComments).toContain('microphone=(self)');
-    for (const feature of ['camera', 'geolocation', 'payment', 'usb']) expect(withoutComments).toContain(`${feature}=()`);
+    expect(withoutComments).toContain('camera=(self)');
+    for (const feature of ['geolocation', 'payment', 'usb']) expect(withoutComments).toContain(`${feature}=()`);
   });
 });

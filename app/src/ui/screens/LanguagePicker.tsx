@@ -10,7 +10,7 @@ import {
   type LanguageEntry,
 } from '../i18n';
 import { Icon } from '../icons';
-import { closeLanguagePicker, language, notify, setLanguage } from '../state';
+import { closeLanguagePicker, detectedLanguage, language, notify, setLanguage } from '../state';
 
 function matchesLang(l: LanguageEntry, q: string): boolean {
   if (!q) return true;
@@ -127,7 +127,7 @@ function LanguageSelectorBody({ selected, onSelect }: SelectorBodyProps) {
 
 export function LanguagePicker() {
   const existing = language.value;
-  const [selected, setSelected] = useState<string>(existing ?? 'en');
+  const [selected, setSelected] = useState<string>(existing ?? detectedLanguage);
   const current = findLanguage(selected);
 
   return (

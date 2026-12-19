@@ -7,14 +7,24 @@ export type Route =
   | { name: 'group-new' }
   | { name: 'group-info'; id: string }
   | { name: 'requests' }
-  | { name: 'add' }
+  | { name: 'add'; id?: string }
   | { name: 'settings'; section: SettingsSection };
 
 const SECTIONS: readonly SettingsSection[] = ['menu', 'profile', 'privacy', 'security', 'appearance', 'language', 'plugins', 'about'];
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 const GID_RE = /^[A-Za-z0-9_-]{8,48}$/;
+const UID_RE = /^[A-Z2-7]{58}$/;
+
+function addRoute(arg: string | undefined): Route {
+  if (!arg) return { name: 'add' };
+  const cleaned = arg.toUpperCase().replace(/-/g, '');
+  const id = UID_RE.test(cleaned) ? cleaned.match(/.{1,5}/g)!.join('-') : null;
+  return id ? { name: 'add', id } : { name: 'add' };
+}
 
 export function parseHash(hash: string): Route {
+  const legacy = /^#\/?add=([A-Za-z0-9_-]+)\/?$/.exec(hash);
+  if (legacy) return addRoute(legacy[1]);
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const [head, arg, sub] = parts;
   switch (head) {
@@ -33,7 +43,7 @@ export function parseHash(hash: string): Route {
     case 'requests':
       return { name: 'requests' };
     case 'add':
-      return { name: 'add' };
+      return addRoute(arg);
     case 'settings':
       return { name: 'settings', section: SECTIONS.includes(arg as SettingsSection) ? (arg as SettingsSection) : 'menu' };
     default:
@@ -58,7 +68,7 @@ export function toHash(r: Route): string {
     case 'requests':
       return '#/requests';
     case 'add':
-      return '#/add';
+      return r.id ? `#/add/${r.id}` : '#/add';
     case 'settings':
       return r.section === 'menu' ? '#/settings' : `#/settings/${r.section}`;
   }

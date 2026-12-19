@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { launch, newClient, startStack } from './stack.mjs';
-import { createAccount, enterGuest, go, shot, sleep, PASSWORD } from './lib.mjs';
+import { acceptDisclaimer, createAccount, enterGuest, go, shot, sleep, PASSWORD } from './lib.mjs';
 
 const OUT = process.argv[2];
 const PHOTO = process.argv[3];
@@ -61,9 +61,7 @@ try {
 
   const guest = await newClient(browser, stack.url, { name: 'guest' });
   all.push(guest);
-  await guest.page.waitForSelector('.splash');
-  await guest.page.locator('.switch').click();
-  await guest.page.getByRole('button', { name: 'Continua' }).click();
+  await acceptDisclaimer(guest.page);
   await guest.page.getByRole('radio', { name: 'Ospite' }).click();
   await guest.page.getByRole('button', { name: 'Entra come ospite' }).click();
   await guest.page.waitForSelector('.token-grid');

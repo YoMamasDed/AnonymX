@@ -2,8 +2,14 @@ export const PASSWORD = 'una frase lunga e unica 2026';
 
 export async function acceptDisclaimer(page) {
   await page.waitForSelector('.splash');
+  if (await page.locator('.lang-chip').count()) {
+    const italian = page.locator('.lang-chip', { hasText: 'Italiano' });
+    if (await italian.count()) await italian.first().click();
+    await page.getByRole('button', { name: /Continua/ }).click();
+    await page.waitForSelector('.switch');
+  }
   if (await page.getByRole('button', { name: 'Continua' }).count()) {
-    await page.locator('.switch').click();
+    await page.locator('.switch').first().click();
     await page.getByRole('button', { name: 'Continua' }).click();
   }
 }
@@ -47,7 +53,7 @@ export async function myUserId(page) {
 
 export async function sendRequest(page, userId, text) {
   await page.getByRole('button', { name: 'Aggiungi un contatto' }).click();
-  await page.getByLabel('ID della persona').fill(userId);
+  await page.getByLabel(/ID o link d'invito della persona/).fill(userId);
   if (text) await page.getByLabel(/Messaggio di presentazione/).fill(text);
   await page.getByRole('button', { name: 'Invia richiesta' }).click();
   await page.waitForSelector('.page-inner');

@@ -25,16 +25,16 @@ Note:
 - Su **Android** e **iPhone/iPad** non ci sono notifiche push: l'app deve restare aperta per ricevere i messaggi.
 - Su **iPhone/iPad** l'app aggiunta alla schermata Home ha un archivio separato da Safari; su **Android** l'archivio è legato al browser usato per installarla. Togliendo l'icona o cancellando i dati del sito si perdono account e chat su quel dispositivo.
 - **Aggiornamenti**: all'apertura l'app avvisa con «C'è una versione nuova» e li applica al riavvio successivo.
-- **Permessi**: microfono e allegati vengono chiesti solo quando servono, non all'installazione.
+- **Permessi**: microfono, fotocamera (solo per leggere i codici QR) e allegati vengono chiesti solo quando servono, non all'installazione.
 
 ## Primo avvio
 
 1. Compare un'avvertenza con i limiti principali: leggila e accetta per continuare.
-2. Scegli la lingua: all'avvio è l'inglese, e si può cambiare in qualsiasi momento tra 185 lingue (quelle da destra a sinistra vengono disposte automaticamente).
+2. Scegli la lingua: all'avvio è già selezionata quella del browser (se disponibile, altrimenti l'inglese) e si può cambiare in qualsiasi momento tra 185 lingue (quelle da destra a sinistra vengono disposte automaticamente).
 3. Crea un **account standard** (nome utente, password di almeno 10 caratteri, nome visibile) oppure entra come **ospite** (ricevi un token di 75 caratteri: conservalo, è l'unico modo per rientrare). La password non si può recuperare.
 4. Un account standard vive solo sul dispositivo in cui è stato creato: non si sincronizza tra PC e telefono. Un account ospite, invece, si ritrova su un altro dispositivo inserendo lo stesso token.
 
-Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se vi siete già scambiati l'ID). Per provare la chat da soli si possono aprire due profili del browser, oppure due dispositivi diversi.
+Per scrivere a qualcuno serve il suo **ID utente**, il suo **link d'invito** o il suo **codice QR**: in «Aggiungi un contatto» trovi il tuo invito da condividere e puoi scansionare quello dell'altra persona. Per provare la chat da soli si possono aprire due profili del browser, oppure due dispositivi diversi.
 
 ## Che cosa fa
 
@@ -50,7 +50,8 @@ Per scrivere a qualcuno serve il suo **ID utente** (o il numero di sicurezza, se
 - **Codice come file**: dalla finestra «Condividi codice» si può inviare lo snippet come allegato (per gli Amici Fidati). Chi lo riceve lo apre nel **visualizzatore codice** a schermo intero: numeri di riga, colori per linguaggio, copia, salvataggio e, per i file `.zip`, l'albero dei file con la lettura di ciascuno. L'archivio viene letto nel browser, senza estrarre nulla sul disco.
 - **Anteprime in chat**: immagini, video e file video mostrano un'anteprima direttamente nel messaggio (per i video basta un tocco su «Riproduci»); i file di codice e gli archivi `.zip` hanno il pulsante per aprirli nel visualizzatore.
 - **Plugin locali** (temi e filtri WebAssembly isolati, senza rete): [`docs/PLUGIN.md`](docs/PLUGIN.md).
-- **185 lingue** all'avvio (default inglese, RTL automatico) e cambio lingua in qualsiasi momento.
+- **Inviti con link e QR, verifica con QR**: in «Aggiungi un contatto» il tuo invito è un link `…#/add/<ID>` (con «Copia link» e «Condividi» dove il browser lo offre) e un codice QR; chi lo apre o lo inquadra trova l'ID già compilato e deve solo inviare la richiesta. Il link funziona anche da non connessi: dopo accesso o registrazione si arriva direttamente alla richiesta di contatto. Lo stesso QR serve per la verifica: nella scheda del contatto «Inquadra il codice di …» legge il codice dell'altra persona e, se la chiave corrisponde a quella della chat, permette di segnarla come verificata senza confrontare a voce le 60 cifre; «Mostra il tuo codice» fa vedere il tuo. La lettura dalla fotocamera funziona dove il browser offre `BarcodeDetector` (Chrome, Edge, Chrome su Android); altrove l'app lo dice e resta il confronto del numero.
+- **185 lingue** (RTL automatico): all'avvio viene preselezionata la lingua del browser se disponibile, altrimenti l'inglese, e si cambia in qualsiasi momento.
 - **Interfaccia minimalista** nera con accento arancione `#FF6600`, tutta personalizzabile con un selettore colori integrato; tenda di privacy sulla vista multitasking; blocco automatico.
 - **Server di segnalazione** senza log, con lo stato solo in RAM.
 

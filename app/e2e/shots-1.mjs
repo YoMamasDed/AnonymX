@@ -9,9 +9,13 @@ try {
   const a = await newClient(browser, stack.url, { name: 'alice' });
   const { page, problems } = a;
   await page.waitForSelector('.splash');
+  await page.waitForSelector('.lang-chip');
+  await page.screenshot({ path: `${OUT}/00-lingua.png` });
+  await page.getByRole('button', { name: /Continua/ }).click();
+  await page.waitForSelector('.splash .switch');
   await page.screenshot({ path: `${OUT}/01-disclaimer.png` });
   await page.getByRole('button', { name: 'Continua' }).isDisabled();
-  await page.locator('.switch').click();
+  await page.locator('.switch').first().click();
   await page.getByRole('button', { name: 'Continua' }).click();
   await page.waitForSelector('text=Accedi');
   await page.screenshot({ path: `${OUT}/02-login.png` });

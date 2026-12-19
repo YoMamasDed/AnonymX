@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 
+import { decodeUserId } from '../../core/identity';
+import { parseInviteId } from '../../core/invite';
 import { allowed, canSetLevel, levelRank, type Capability } from '../../domain/permissions';
 import { LEVEL_LABEL, LEVELS, type Level } from '../../domain/types';
-import { Badge, Button, Card, Segmented, Switch, TextInput, PageBar, confirmDialog } from '../components';
+import { Badge, Button, Card, Modal, Segmented, Switch, TextInput, PageBar, confirmDialog } from '../components';
 import { useContactImage } from '../hooks';
 import { Icon } from '../icons';
+import { QrCode, QrScanner, appInviteLink } from '../qr';
 import { ContactAvatar, LevelBadge } from '../parts';
 import { attempt, contactName, contacts, engine, navigate, notify, ownSettings, session } from '../state';
 
@@ -31,6 +34,8 @@ export function ContactInfo({ id }: { id: string }) {
   const c = contacts.value.find((x) => x.id === id);
   const banner = useContactImage(id, 'banner');
   const [alias, setAlias] = useState(c?.alias ?? '');
+  const [scanning, setScanning] = useState(false);
+  const [showOwnQr, setShowOwnQr] = useState(false);
   const selfKind = session.value?.kind ?? 'standard';
 
   useEffect(() => {
@@ -44,6 +49,34 @@ export function ContactInfo({ id }: { id: string }) {
   const safety = m.safetyNumberFor(id);
   const guest = c.kind === 'guest';
   const blocked = c.state === 'blocked';
+
+  const confirmVerify = async () => {
+    const yes = await confirmDialog({
+      title: 'Segnare la chat come verificata?',
+      text: (
+        <>
+          Il codice QR di <strong>{name}</strong> corrisponde alla chiave di questa chat. Puoi segnarla come verificata.
+        </>
+      ),
+      confirmLabel: 'Sì, è verificata',
+    });
+    if (yes && (await attempt(() => m.setVerified(id, true)))) notify('Chat verificata.', 'ok');
+  };
+
+  const onScanned = (raw: string): boolean => {
+    const target = parseInviteId(raw);
+    const decoded = target ? decodeUserId(target) : null;
+    if (!decoded) return false;
+    setScanning(false);
+    if (decoded.fingerprint !== c.id) {
+      notify(`Il codice è di un'altra persona: non corrisponde a ${name}.`, 'error', 7000);
+    } else if (c.verified) {
+      notify('Questa chat è già verificata.', 'info');
+    } else {
+      void confirmVerify();
+    }
+    return true;
+  };
 
   const wipe = async () => {
     const yes = await confirmDialog({
@@ -240,8 +273,17 @@ export function ContactInfo({ id }: { id: string }) {
               </div>
             ) : null}
             <p class="small muted" style={{ margin: '10px 0' }}>
-              Confrontalo con {name} di persona o a voce per verificare che la chat sia autentica.
+              Confrontalo con {name} di persona o a voce, oppure inquadra il suo codice QR: se corrisponde alla chiave di questa chat, puoi
+              segnarla come verificata.
             </p>
+            <div class="row" style={{ margin: '10px 0', flexWrap: 'wrap' }}>
+              <Button type="button" icon="camera" onClick={() => setScanning(true)}>
+                Inquadra il codice di {name}
+              </Button>
+              <Button type="button" icon="qr" onClick={() => setShowOwnQr(true)}>
+                Mostra il tuo codice
+              </Button>
+            </div>
             <Switch
               checked={c.verified}
               onChange={(v) => void attempt(() => m.setVerified(id, v))}
@@ -297,6 +339,27 @@ export function ContactInfo({ id }: { id: string }) {
           </div>
         </div>
       </div>
+      {scanning ? (
+        <QrScanner
+          title={`Inquadra il codice di ${name}`}
+          onClose={() => setScanning(false)}
+          onDetected={onScanned}
+          fallback="Puoi comunque confrontare il numero di sicurezza a voce e attivare «Ho confrontato il numero»."
+        />
+      ) : null}
+      {showOwnQr ? (
+        <Modal title="Il tuo codice QR" onClose={() => setShowOwnQr(false)}>
+          <div class="stack" style={{ alignItems: 'center', gap: '12px' }}>
+            <div class="qr-box">
+              <QrCode text={appInviteLink(m.userId)} size={220} label="Il tuo codice QR AnonymX" />
+            </div>
+            <p class="small muted" style={{ textAlign: 'center', margin: 0 }}>
+              Fai inquadrare questo codice a <strong>{name}</strong> dalla scheda contatto: se corrisponde alla tua chiave, la chat risulterà
+              verificata anche per lui.
+            </p>
+          </div>
+        </Modal>
+      ) : null}
     </>
   );
 }

@@ -2574,3 +2574,49 @@ button.list-item:hover:not(:disabled) {
     white-space: normal;
   }
 }
+
+.qr-box {
+  display: inline-flex;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  line-height: 0;
+  align-self: flex-start;
+}
+.qr-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.invite-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.invite-side {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.invite-link {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.qr-scanner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.qr-scanner-video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: #000000;
+}

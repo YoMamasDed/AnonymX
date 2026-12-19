@@ -150,6 +150,8 @@ describe('percorsi', () => {
     [`#/chat/${FP}`, { name: 'chat', id: FP }],
     [`#/contact/${FP}`, { name: 'contact', id: FP }],
   ];
+  const UID_FMT = 'A'.repeat(58).match(/.{1,5}/g)!.join('-');
+  const withInvite: Array<[string, Route]> = [...cases, [`#/add/${UID_FMT}`, { name: 'add', id: UID_FMT }]];
   it.each(cases)('%s', (hash, route) => {
     expect(parseHash(hash)).toEqual(route);
   });
@@ -163,7 +165,19 @@ describe('percorsi', () => {
   });
 
   it('toHash e parseHash sono l\'uno l\'inverso dell\'altro', () => {
-    for (const [, route] of cases) expect(parseHash(toHash(route))).toEqual(route);
+    for (const [, route] of withInvite) expect(parseHash(toHash(route))).toEqual(route);
+  });
+
+  it('il link d\'invito porta l\'ID nella rotta add, anche senza trattini o in minuscolo', () => {
+    expect(parseHash(`#/add/${'A'.repeat(58)}`)).toEqual({ name: 'add', id: UID_FMT });
+    expect(parseHash(`#/add/${'a'.repeat(58).toLowerCase()}`)).toEqual({ name: 'add', id: UID_FMT });
+    expect(parseHash(`#/add/${UID_FMT}`)).toEqual({ name: 'add', id: UID_FMT });
+    expect(parseHash(`#add=${UID_FMT}`)).toEqual({ name: 'add', id: UID_FMT });
+    expect(parseHash(`#/add=${'A'.repeat(58)}`)).toEqual({ name: 'add', id: UID_FMT });
+    expect(toHash({ name: 'add', id: UID_FMT })).toBe(`#/add/${UID_FMT}`);
+    expect(parseHash('#/add/AAAA')).toEqual({ name: 'add' });
+    expect(parseHash(`#/add/${'A'.repeat(59)}`)).toEqual({ name: 'add' });
+    expect(parseHash(`#/add/${'A'.repeat(58)}/x`)).toEqual({ name: 'add', id: UID_FMT });
   });
 });
 

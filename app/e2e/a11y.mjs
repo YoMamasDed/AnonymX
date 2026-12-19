@@ -25,9 +25,12 @@ try {
   const alice = await newClient(browser, stack.url, { name: 'alice' });
   const bob = await newClient(browser, stack.url, { name: 'bob' });
   const p = alice.page;
-  await p.waitForSelector('.splash');
+  await p.waitForSelector('.splash .lang-chip');
+  await check(p, 'lingua');
+  await p.getByRole('button', { name: /Continua/ }).click();
+  await p.waitForSelector('.splash .switch');
   await check(p, 'disclaimer');
-  await p.locator('.switch').click();
+  await p.locator('.switch').first().click();
   await p.getByRole('button', { name: 'Continua' }).click();
   await check(p, 'accesso');
   await p.getByRole('radio', { name: 'Crea account' }).click();

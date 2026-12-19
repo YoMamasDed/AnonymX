@@ -219,6 +219,28 @@ export const WORLD_LANGUAGES: readonly LanguageEntry[] = [
   { code: 'zu', native: 'isiZulu', english: 'Zulu' },
 ];
 
+const LANGUAGE_TAG_ALIASES: Record<string, string> = { zh: 'zh-CN', iw: 'he', in: 'id', nb: 'no', tl: 'fil' };
+
+export function matchLanguageTag(tag: string): string | null {
+  const lower = tag.trim().toLowerCase().replace(/_/g, '-');
+  if (lower === '') return null;
+  const exact = WORLD_LANGUAGES.find((l) => l.code.toLowerCase() === lower);
+  if (exact) return exact.code;
+  const base = lower.split('-')[0] ?? '';
+  if (base === '') return null;
+  const alias = LANGUAGE_TAG_ALIASES[base];
+  if (alias) return alias;
+  return WORLD_LANGUAGES.find((l) => l.code.toLowerCase() === base)?.code ?? null;
+}
+
+export function detectBrowserLanguage(tags: readonly string[] | null | undefined): string {
+  for (const tag of tags ?? []) {
+    const code = matchLanguageTag(tag);
+    if (code && hasNativeDictionary(code)) return code;
+  }
+  return 'en';
+}
+
 export function findLanguage(code: string | null | undefined): LanguageEntry {
   if (!code) return WORLD_LANGUAGES[0]!;
   const exact = WORLD_LANGUAGES.find((l) => l.code.toLowerCase() === code.toLowerCase());

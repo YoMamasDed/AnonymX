@@ -51,6 +51,8 @@ Ogni account ha un'**identità di rete Ed25519**. L'**impronta** (*fingerprint*)
 
 L'identità di rete è distinta dalla chiave d'identità del protocollo Signal (Curve25519). Le due sono legate da una firma scambiata nelle richieste di contatto (§6). Il **numero di sicurezza** (60 cifre, 12 gruppi da 5) è un hash simmetrico delle due chiavi di rete: due persone che lo confrontano a voce o di persona escludono un intermediario sulla richiesta iniziale.
 
+**Link d'invito e QR.** L'ID utente si condivide anche come link `https://<origine><percorso>#/add/<ID con i trattini>` o come codice QR che contiene lo stesso link (`core/invite.ts`, `core/qr.ts`, `ui/qr.tsx`). Il frammento (`#/add/…`) non viene mai inviato al server; la rotta accetta l'ID con o senza trattini e anche il vecchio formato `#add=<ID>`. Il QR viene generato in locale nel browser (dipendenza `qrcode-generator`, nessuna richiesta di rete) e disegnato come SVG con bordo bianco. La lettura dalla fotocamera usa `BarcodeDetector` con `getUserMedia`: dove il browser non li offre, l'app lo dice e resta il campo manuale (ID o link incollato).
+
 ### 3.2 Percorsi di rete e politica ICE per livello
 
 Le chiamate e gli allegati usano WebRTC. Un collegamento diretto rivela il proprio indirizzo IP all'altra parte; passando dal relay TURN, l'altra parte vede solo l'IP del relay. La regola è applicata **da ciascun lato** in base al livello del contatto (`levelIGive`, uguale a `levelTheyGive` dopo ogni cambio: §6):
@@ -165,6 +167,8 @@ Gli ospiti sono **solo testo**, in entrambe le direzioni, qualunque sia il livel
 ## 6. Contatti, richieste, livelli
 
 **Richiesta «cieca».** Per entrare in contatto si invia una richiesta che contiene solo nome, un breve testo (200 caratteri) e il materiale per la sessione cifrata, tutto firmato. Foto profilo, banner e cornice **non** viaggiano: arrivano, se i livelli lo consentono, solo dopo l'accettazione. Il destinatario può ignorarla senza che il mittente lo sappia. La richiesta si lega al destinatario (la firma include la sua impronta) e scade dopo 30 giorni.
+
+**Invitare e verificare con link o QR.** In «Aggiungi un contatto» il proprio invito (link e QR) si copia o si condivide con il foglio di condivisione del sistema, dove c'è; chi apre il link, anche da non connesso, dopo l'accesso arriva alla richiesta di contatto con l'ID già compilato. Lo stesso QR funge da verifica: nella scheda del contatto la scansione del codice dell'altra persona estrae l'ID, lo risolve nella chiave pubblica e lo confronta con l'impronta del contatto; solo se coincide (e dopo conferma) il contatto viene segnato come verificato. Un codice di un'altra persona viene rifiutato. Il numero di sicurezza essendo un hash simmetrico non può stare da solo in un QR, quindi il QR porta il link d'invito. La verifica via QR dimostra che il codice mostrato appartiene alla chiave con cui si sta chattando; il confronto a voce del numero resta disponibile.
 
 **Foto profilo, banner, cornici.** Ogni profilo ha una foto profilo (quadrata), un banner (3:1) e una cornice scelta tra 50 statiche e 50 animate (`ui/frames.ts`, SVG con animazioni SMIL senza id interni, così più avatar convivono nella stessa pagina). Le immagini ferme (JPEG, PNG, WebP) stanno entro 30 KB e viaggiano nel messaggio `img`; le GIF animate stanno entro 300 KB e vengono ricavate nel browser da un video dell'utente: l'editor permette di ritagliare l'area e scegliere un intervallo fino a 3 secondi, poi il codificatore `core/gif.ts` (senza dipendenze) riduce risoluzione, fotogrammi e colori finché il file entra nel tetto. Le GIF fino a 26 KiB viaggiano in un solo messaggio `img`, quelle più grandi a blocchi (`part`/`parts`, al massimo 12) riassemblati per contatto e slot solo se revisione, tipo e magic bytes coincidono; un blocco mancante o manomesso lascia l'immagine precedente. La cornice è un messaggio `frame` separato da `prof` (`id` vuoto = nessuna cornice), viene accettata solo tra Amici reciproci e viene scartata insieme a foto e banner quando la fiducia scende. L'esportazione GIF elimina i metadati del video sorgente, che non lascia il dispositivo.
 
@@ -310,6 +314,8 @@ L'app è una PWA installabile: manifest, service worker con cache dei file dell'
 
 La **CSP** è in `app/csp.ts` (una sola fonte): `default-src 'none'`, `script-src 'self'`, nessuno stile o script in linea, `connect-src` solo verso il proprio server (`wss:`), e una CSP **separata** per `plugin-worker.js`. `frame-ancestors 'none'` è inviato come intestazione dal proxy (in un `<meta>` non funziona). `deploy/Caddyfile` ripete le due stringhe parola per parola e un test fallisce se divergono.
 
+`deploy/Caddyfile` e `tools/dev-gateway.mjs` inviano anche `Permissions-Policy` con `camera=(self)` (serve a leggere i QR senza concedere la fotocamera ad altri), `microphone=(self)` e geolocalizzazione, pagamenti e USB disattivati; un test controlla queste direttive. I QR sono generati nel browser e non lasciano il dispositivo.
+
 Per installare e verificare: `deploy/README.md`. Per provare in locale con un comando: `node tools/local.mjs`.
 
 ---
@@ -334,7 +340,7 @@ Il blocco reale degli screenshot nella PWA richiederebbe un contenitore nativo: 
 
 ## 14. Verifica e test
 
-**Test automatici.** App: Vitest, con archivio e rete simulati e contro il server vero. Server di segnalazione: `node:test` (unitari e di integrazione). **Prove nel browser** con Chromium vero (Playwright): installabilità e aggiornamento della PWA, accessibilità (axe-core, nessuna violazione), due browser con server reale e **coturn reale** (foto, note vocali, video, file, chiamata, relay contro collegamento diretto), plugin (desktop e telefono), esclusione di scheda, avvio locale. Le prove girano su Chromium *headless* e `localhost`: non coprono telefoni né PC reali.
+**Test automatici.** App: Vitest, con archivio e rete simulati e contro il server vero. Inviti, QR e lingua dal browser hanno test dedicati (`test/invite.test.ts`): costruzione e lettura del link, ID ostili o spezzati, matrice e tracciato SVG del QR, scelta della lingua del browser con ripiego sull'inglese; la rotta `#/add/<ID>` è coperta in `test/ui-pure.test.ts`. La fotocamera e `BarcodeDetector` veri non sono coperti dalle prove automatiche (in Chromium headless la lettura da fotocamera non è disponibile): la scansione è stata provata con rilevatore simulato e un decodificatore indipendente legge il QR generato. Server di segnalazione: `node:test` (unitari e di integrazione). **Prove nel browser** con Chromium vero (Playwright): installabilità e aggiornamento della PWA, accessibilità (axe-core, nessuna violazione), due browser con server reale e **coturn reale** (foto, note vocali, video, file, chiamata, relay contro collegamento diretto), plugin (desktop e telefono), esclusione di scheda, avvio locale. Le prove girano su Chromium *headless* e `localhost`: non coprono telefoni né PC reali.
 
 **Revisione.** Il codice e le configurazioni di deploy sono stati riesaminati e provati contro Caddy e coturn veri; non si tratta di un audit professionale. I difetti trovati sono stati corretti (con test dove il codice lo permette):
 

@@ -29,8 +29,8 @@
 		Referrer-Policy "no-referrer"
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Resource-Policy "same-origin"
-		# Il microfono serve solo a questa pagina (note vocali e chiamate); tutto il resto è spento.
-		Permissions-Policy "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)"
+		# Microfono e fotocamera servono solo a questa pagina (note vocali e chiamate); tutto il resto è spento.
+		Permissions-Policy "camera=(self), geolocation=(), payment=(), usb=(), microphone=(self)"
 		-Server
 	}
 }

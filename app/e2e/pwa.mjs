@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { CHROMIUM, launch, newClient, startStack } from './stack.mjs';
-import { createAccount, go, sleep } from './lib.mjs';
+import { acceptDisclaimer, createAccount, go, sleep } from './lib.mjs';
 
 const stack = await startStack();
 const browser = await launch();
@@ -102,8 +102,7 @@ try {
   });
 
   await check('i dati degli utenti non finiscono nella cache del service worker', async () => {
-    await page.locator('.switch').click();
-    await page.getByRole('button', { name: 'Continua' }).click();
+    await acceptDisclaimer(page);
     const bad = await page.evaluate(async () => {
       const urls = [];
       for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) urls.push(r.url);
