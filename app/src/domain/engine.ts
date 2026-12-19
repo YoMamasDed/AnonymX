@@ -18,12 +18,13 @@ import {
 import type { Group, GroupChannel, GroupChannelKind, GroupMessage, GroupRole } from './groups.js';
 import { MediaService, type TransferInfo } from './media-service.js';
 import { acceptedMime, capabilityOf, checkOffer, cleanFileName, contentMatches, limitFor, mediaLabel } from './media.js';
-import { allowed, canSetLevel, iceTransportPolicy } from './permissions.js';
+import { allowed, canSetLevel, iceTransportPolicy, levelRank } from './permissions.js';
 import type { IceConfig, RtcFactory } from './rtc.js';
 import type { RtcHost } from './rtc-host.js';
 import { cleanName, cleanText, shortId } from './sanitize.js';
 import { msgTable, pad10 } from './tables.js';
 import {
+  LEVEL_LABEL,
   LIMITS,
   MEDIA_LIMITS,
   type Contact,
@@ -298,6 +299,7 @@ export class Messenger {
     ]);
     for (const c of contacts) {
       if (typeof c.frame !== 'string') c.frame = '';
+      if (!c.pendingLevel) c.pendingLevel = null;
       this.contacts.set(c.id, c);
     }
     for (const r of incoming) this.incoming.set(r.id, r);
@@ -1033,21 +1035,106 @@ export class Messenger {
       const check = canSetLevel(level, c.verified, c.kind);
       if (!check.ok) throw new UserError(check.reason ?? 'Livello non consentito.');
       if (c.levelIGive === level) return;
-      await this.queueApp(c.id, { k: 'lvl', level }, {
+      if (levelRank(level) > levelRank(c.levelIGive)) {
+        if (c.pendingLevel) {
+          if (c.pendingLevel.initiator === 'me' && c.pendingLevel.level === level) return;
+          throw new UserError(
+            c.pendingLevel.initiator === 'them'
+              ? "C'è una richiesta di livello da confermare: accettala o rifiutala."
+              : "C'è già una richiesta di livello in attesa di risposta.",
+          );
+        }
+        await this.queueApp(c.id, { k: 'lvlreq', level }, {
+          type: 'msg',
+          update: (next) => {
+            next.pendingLevel = { level, initiator: 'me', at: this.now() };
+          },
+        });
+        this.emit({ type: 'contacts' });
+        this.requestFlush(true, contactId);
+        return;
+      }
+      await this.dropOwnLevel(contactId, level);
+    });
+  }
+
+  async respondLevel(contactId: string, accept: boolean): Promise<void> {
+    return this.ops.run(async () => {
+      const c = this.activeContact(contactId);
+      const pending = c.pendingLevel;
+      if (!pending || pending.initiator !== 'them') throw new UserError('Nessuna richiesta di livello da confermare.');
+      const target = pending.level;
+      if (!accept) {
+        await this.queueApp(c.id, { k: 'lvlres', level: target, accept: false }, {
+          type: 'msg',
+          update: (next) => {
+            next.pendingLevel = null;
+          },
+        });
+        this.emit({ type: 'contacts' });
+        this.requestFlush(true, contactId);
+        return;
+      }
+      const check = canSetLevel(target, true, c.kind);
+      if (!check.ok) throw new UserError(check.reason ?? 'Livello non consentito.');
+      await this.queueApp(c.id, { k: 'lvlres', level: target, accept: true }, {
         type: 'msg',
         update: (next) => {
-          next.levelIGive = level;
+          next.levelIGive = target;
+          next.levelTheyGive = target;
+          next.pendingLevel = null;
         },
-        ...(allowed('profileImages', level, c.kind, this.kind)
-          ? {}
-          : { extra: (_mid: string, next: Contact) => ({ ops: this.dropImages(next) }) }),
       });
       this.emit({ type: 'contacts' });
-      if (!allowed('media', level, c.kind, this.kind)) this.media.abortContact(c.id);
-      if (!allowed('voiceCall', level, c.kind, this.kind)) this.calls.abortContact(c.id);
       await this.sendProfileImagesIfEligible(contactId);
       this.requestFlush(true, contactId);
     });
+  }
+
+  async cancelLevelRequest(contactId: string): Promise<void> {
+    return this.ops.run(async () => {
+      const c = this.activeContact(contactId);
+      const pending = c.pendingLevel;
+      if (!pending || pending.initiator !== 'me') throw new UserError('Nessuna richiesta di livello in attesa.');
+      const target = pending.level;
+      await this.queueApp(c.id, { k: 'lvlres', level: target, accept: false }, {
+        type: 'msg',
+        update: (next) => {
+          next.pendingLevel = null;
+        },
+      });
+      this.emit({ type: 'contacts' });
+      this.requestFlush(true, contactId);
+    });
+  }
+
+  private async dropOwnLevel(contactId: string, level: Level): Promise<void> {
+    const c = this.contacts.get(contactId);
+    if (!c) return;
+    if (c.pendingLevel) {
+      await this.queueApp(c.id, { k: 'lvlres', level: c.pendingLevel.level, accept: false }, {
+        type: 'msg',
+        update: (next) => {
+          next.pendingLevel = null;
+        },
+      });
+    }
+    await this.queueApp(c.id, { k: 'lvl', level }, {
+      type: 'msg',
+      update: (next) => {
+        next.levelIGive = level;
+        next.levelTheyGive = level;
+        next.pendingLevel = null;
+      },
+      ...(allowed('profileImages', level, c.kind, this.kind)
+        ? {}
+        : { extra: (_mid: string, next: Contact) => ({ ops: this.dropImages(next) }) }),
+    });
+    this.emit({ type: 'contacts' });
+    if (!allowed('media', level, c.kind, this.kind)) this.media.abortContact(c.id);
+    if (!allowed('voiceCall', level, c.kind, this.kind)) this.calls.abortContact(c.id);
+    await this.sendProfileImagesIfEligible(contactId);
+    this.requestFlush(true, contactId);
   }
 
   async setVerified(contactId: string, verified: boolean): Promise<void> {
@@ -1059,7 +1146,7 @@ export class Messenger {
       await this.storage.put('contacts', c.id, next);
       this.contacts.set(c.id, next);
       this.emit({ type: 'contacts' });
-      if (next.levelIGive !== c.levelIGive) await this.queueApp(c.id, { k: 'lvl', level: next.levelIGive }, { type: 'msg' });
+      if (next.levelIGive !== c.levelIGive) await this.dropOwnLevel(c.id, next.levelIGive);
     });
   }
 
@@ -1687,6 +1774,7 @@ export class Messenger {
             lastPreview: '',
             lastResyncTs: 0,
             pendingWipe: null,
+            pendingLevel: null,
           };
     if (existing) {
       base.lastResyncTs = req.ts;
@@ -1823,6 +1911,7 @@ export class Messenger {
               lastPreview: '',
               lastResyncTs: 0,
                 pendingWipe: null,
+                pendingLevel: null,
             };
         if (existing) {
           c.levelTheyGive = app.level;
@@ -1980,7 +2069,9 @@ export class Messenger {
         break;
       }
       case 'lvl': {
+        c.levelIGive = app.level;
         c.levelTheyGive = app.level;
+        if (c.pendingLevel && levelRank(app.level) < levelRank(c.pendingLevel.level)) c.pendingLevel = null;
         const cid = c.id;
         const peerKind = c.kind;
         fx.after.push(() => {
@@ -1991,6 +2082,73 @@ export class Messenger {
           fx.ops.push(...this.dropImages(c));
         }
         fx.after.push(() => void this.ops.run(() => this.sendProfileImagesIfEligible(c.id)).catch(() => undefined));
+        break;
+      }
+      case 'lvlreq': {
+        const target = app.level;
+        if (levelRank(target) <= levelRank('unknown')) break;
+        const cid = c.id;
+        const declineIncoming = () =>
+          fx.after.push(() =>
+            void this.ops
+              .run(async () => {
+                const cur = this.contacts.get(cid);
+                if (!cur) return;
+                await this.queueApp(cid, { k: 'lvlres', level: target, accept: false }, { type: 'msg' });
+                this.requestFlush(true, cid);
+              })
+              .catch(() => undefined),
+          );
+        if (!canSetLevel(target, true, c.kind).ok || c.pendingLevel?.initiator === 'me') {
+          declineIncoming();
+          break;
+        }
+        c.pendingLevel = { level: target, initiator: 'them', at: now };
+        fx.events.push({
+          type: 'notice',
+          level: 'info',
+          text: `${c.alias || c.name} chiede di portare il livello di fiducia ad ${LEVEL_LABEL[target]} per entrambi.`,
+        });
+        break;
+      }
+      case 'lvlres': {
+        const pending = c.pendingLevel;
+        if (!pending || pending.level !== app.level) break;
+        if (pending.initiator === 'them') {
+          if (!app.accept) c.pendingLevel = null;
+          break;
+        }
+        c.pendingLevel = null;
+        if (!app.accept) {
+          fx.events.push({
+            type: 'notice',
+            level: 'info',
+            text: `${c.alias || c.name} ha rifiutato la richiesta: il livello resta ${LEVEL_LABEL[c.levelIGive]}.`,
+          });
+          break;
+        }
+        const cid = c.id;
+        if (!canSetLevel(app.level, true, c.kind).ok) {
+          fx.after.push(() =>
+            void this.ops
+              .run(async () => {
+                const cur = this.contacts.get(cid);
+                if (!cur) return;
+                await this.queueApp(cid, { k: 'lvlres', level: app.level, accept: false }, { type: 'msg' });
+                this.requestFlush(true, cid);
+              })
+              .catch(() => undefined),
+          );
+          break;
+        }
+        c.levelIGive = app.level;
+        c.levelTheyGive = app.level;
+        fx.after.push(() => void this.ops.run(() => this.sendProfileImagesIfEligible(cid)).catch(() => undefined));
+        fx.events.push({
+          type: 'notice',
+          level: 'info',
+          text: `${c.alias || c.name} ha accettato: il livello di fiducia è ora ${LEVEL_LABEL[app.level]} per entrambi.`,
+        });
         break;
       }
       case 'prof': {

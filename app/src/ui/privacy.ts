@@ -1,4 +1,4 @@
-import { autoLockMinutes, callInfo, curtainMode, curtainVisible, session, signOut } from './state';
+import { autoLockMinutes, callInfo, curtainMode, curtainVisible, lockForInactivity, session } from './state';
 
 let hiddenAt: number | null = null;
 let lockTimer: ReturnType<typeof setTimeout> | null = null;
@@ -26,7 +26,7 @@ function tryLock(): void {
     lockTimer = setTimeout(tryLock, 30_000);
     return;
   }
-  void signOut();
+  void lockForInactivity();
 }
 
 function onHidden(): void {
@@ -41,7 +41,7 @@ function onVisible(): void {
   const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
   hiddenAt = null;
   if (lockable() && away >= autoLockMinutes.value * 60_000 && !callInfo.value) {
-    void signOut();
+    void lockForInactivity();
     uncover();
     return;
   }

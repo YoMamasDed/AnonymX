@@ -7,7 +7,7 @@ import { BlobWriter, CHUNK_BYTES, metaTable } from '../src/domain/blobs';
 import { UserError } from '../src/domain/engine';
 import { MEDIA_LIMITS, type StoredMessage } from '../src/domain/types';
 import { newId16, type AppMessage } from '../src/domain/wire';
-import { Clock, advanceUntil, befriend, forgeSend, makePeer, quiet, restartPeer, type Peer, type PeerOptions } from './support/peers';
+import { Clock, advanceUntil, agreeLevel, befriend, forgeSend, makePeer, quiet, restartPeer, type Peer, type PeerOptions } from './support/peers';
 import { FakeNet } from './support/rtc';
 import { startRealServer, waitUntil, type RunningServer } from './support/server';
 
@@ -80,9 +80,7 @@ async function pair(level: 'unknown' | 'friend' | 'trusted', a: PeerOptions = {}
       await alice.m.setVerified(bob.m.fingerprint, true);
       await bob.m.setVerified(alice.m.fingerprint, true);
     }
-    await alice.m.setLevel(bob.m.fingerprint, level);
-    await bob.m.setLevel(alice.m.fingerprint, level);
-    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === level && bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === level, 'livelli noti a entrambi');
+    await agreeLevel(alice, bob, level);
   }
   return { alice, bob };
 }
@@ -185,7 +183,12 @@ describe('allegati: i livelli si applicano in ricezione', () => {
 
     await bob.m.setVerified(alice.m.fingerprint, true);
     await bob.m.setLevel(alice.m.fingerprint, 'trusted');
-    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'trusted', 'Alice sa del nuovo livello');
+    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Alice riceve la richiesta di Amico Fidato');
+    await alice.m.respondLevel(bob.m.fingerprint, true);
+    await waitUntil(
+      () => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'trusted' && bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'trusted',
+      'Alice sa del nuovo livello',
+    );
     const doc = pseudo(40_000, 9);
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'file', blob: new Blob([doc]), mime: 'application/pdf', name: '../../relazione‮gpj.exe' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');
@@ -306,11 +309,7 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     const carol = await mk('Carol');
     await befriend(alice, bob);
     await befriend(alice, carol);
-    for (const p of [bob, carol]) {
-      await alice.m.setLevel(p.m.fingerprint, 'friend');
-      await p.m.setLevel(alice.m.fingerprint, 'friend');
-    }
-    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'friend' && alice.m.getContact(carol.m.fingerprint)!.levelTheyGive === 'friend', 'livelli');
+    for (const p of [bob, carol]) await agreeLevel(alice, p, 'friend');
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(2000)]), mime: 'image/png' });
     const forBob = await waitMedia(bob, alice.m.fingerprint, 'ready');
     const created = net.created.length;
@@ -379,21 +378,21 @@ describe('allegati: guasti e attacchi durante il trasferimento', () => {
     expect(net.created.every((c) => c.config.policy === 'all' && c.config.servers.length === 0)).toBe(true);
   });
 
-  it('con relay attivo e livelli diversi: ciascuno applica la policy in base a quanto si fida DELL\'ALTRO', async () => {
-    const { alice, bob } = await pair('friend');
+  it('con relay attivo, se uno dei due abbassa il livello anche l\'altro torna a usare il relay', async () => {
+    const { alice, bob } = await pair('trusted');
     await alice.m.setSettings({ useTurnRelay: true });
     await bob.m.setSettings({ useTurnRelay: true });
-    await alice.m.setVerified(bob.m.fingerprint, true);
-    await alice.m.setLevel(bob.m.fingerprint, 'trusted');
-    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'trusted', 'Bob sa che Alice lo considera fidato');
+    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelIGive === 'friend' && alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'friend', 'Alice vede il livello sceso');
     await bob.m.sendMedia(alice.m.fingerprint, { type: 'image', blob: new Blob([png(4000)]), mime: 'image/png' });
     await waitMedia(alice, bob.m.fingerprint, 'ready');
-    const aliceSession = net.created.find((c) => c.role === 'offerer')!;
-    const bobSession = net.created.find((c) => c.role === 'answerer')!;
-    expect(aliceSession.config.policy).toBe('all');
-    expect(bobSession.config.policy).toBe('relay');
-    expect(bobSession.config.servers).toHaveLength(1);
-    expect(bobSession.config.servers[0]!.username).toMatch(/^\d+:/);
+    const offerer = net.created.find((c) => c.role === 'offerer')!;
+    const answerer = net.created.find((c) => c.role === 'answerer')!;
+    expect(offerer.config.policy).toBe('relay');
+    expect(answerer.config.policy).toBe('relay');
+    expect(answerer.config.servers).toHaveLength(1);
+    expect(offerer.config.servers).toHaveLength(1);
+    expect(answerer.config.servers[0]!.username).toMatch(/^\d+:/);
   });
 });
 
@@ -470,7 +469,7 @@ describe('allegati: cancellazione e pulizia', () => {
     expect(bob.m.mediaError(blobId)).toBeUndefined();
   });
 
-  it('abbassare il livello dell\'altro ferma gli scaricamenti in corso da lui', async () => {
+  it('abbassare il livello ferma gli scaricamenti in corso per entrambi', async () => {
     const { alice, bob } = await pair('friend', {}, { autoDownload: false });
     await alice.m.sendMedia(bob.m.fingerprint, { type: 'image', blob: new Blob([png(5000)]), mime: 'image/png' });
     const offered = await waitMedia(bob, alice.m.fingerprint, 'offered');

@@ -4,7 +4,7 @@ import { credentialProblems, type DestructDays } from '../../../app/session';
 import { Button, Card, Modal, Progress, Segmented, TextInput, promptDialog } from '../../components';
 import { Icon } from '../../icons';
 import { GuestTokenModal } from '../GuestToken';
-import { attempt, describeError, notify, session, signOut } from '../../state';
+import { attempt, describeError, notify, session, signOut, updateRememberedPassword } from '../../state';
 
 function ChangePassword({ onClose }: { onClose: () => void }) {
   const s = session.value!;
@@ -24,6 +24,7 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
     setProgress(0);
     try {
       await s.changePassword(oldPw, newPw, setProgress);
+      await updateRememberedPassword(newPw);
       notify('Password cambiata.', 'ok');
       onClose();
     } catch (e) {

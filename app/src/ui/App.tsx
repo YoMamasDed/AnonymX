@@ -1,11 +1,24 @@
-import { DialogHost, Logo, ToastHost } from './components';
+import { useEffect } from 'preact/hooks';
+
+import { DialogHost, Logo, Spinner, ToastHost } from './components';
 import { Auth } from './screens/Auth';
 import { Disclaimer } from './screens/Disclaimer';
 import { GuestTokenModal } from './screens/GuestToken';
 import { LanguagePicker } from './screens/LanguagePicker';
 import { CallBar, IncomingCall } from './screens/Calls';
 import { Shell } from './screens/Shell';
-import { callInfo, curtainVisible, disclaimerAccepted, guestTokenNotice, language, languagePickerOpen, session } from './state';
+import {
+  authResuming,
+  callInfo,
+  curtainVisible,
+  disclaimerAccepted,
+  guestTokenNotice,
+  language,
+  languagePickerOpen,
+  resumeRememberedSession,
+  session,
+  t,
+} from './state';
 
 function Curtain() {
   return (
@@ -24,15 +37,39 @@ function Curtain() {
   );
 }
 
+function Resuming() {
+  return (
+    <main class="splash">
+      <div class="panel" style={{ alignItems: 'center', textAlign: 'center' }}>
+        <Logo size={64} />
+        <div class="brand-name">
+          Anonym<b>X</b>
+        </div>
+        <div class="row" style={{ gap: '10px', justifyContent: 'center' }} role="status">
+          <Spinner size={18} />
+          <span class="muted">{t('auth.resuming')}</span>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export function App() {
+  const lang = language.value;
+  const accepted = disclaimerAccepted.value;
+  useEffect(() => {
+    if (lang && accepted && !session.value) void resumeRememberedSession();
+  }, [lang, accepted]);
   const phase =
-    !language.value || languagePickerOpen.value
+    !lang || languagePickerOpen.value
       ? 'language'
-      : !disclaimerAccepted.value
+      : !accepted
         ? 'disclaimer'
         : session.value
           ? 'main'
-          : 'auth';
+          : authResuming.value
+            ? 'resume'
+            : 'auth';
   const covered = curtainVisible.value;
   const token = guestTokenNotice.value;
   const call = callInfo.value;
@@ -41,7 +78,17 @@ export function App() {
     <>
       <div class={`app-root${callBar ? ' has-call' : ''}`} inert={covered} aria-hidden={covered ? 'true' : undefined}>
         {phase === 'main' ? <CallBar /> : null}
-        {phase === 'language' ? <LanguagePicker /> : phase === 'disclaimer' ? <Disclaimer /> : phase === 'auth' ? <Auth /> : <Shell />}
+        {phase === 'language' ? (
+          <LanguagePicker />
+        ) : phase === 'disclaimer' ? (
+          <Disclaimer />
+        ) : phase === 'auth' ? (
+          <Auth />
+        ) : phase === 'resume' ? (
+          <Resuming />
+        ) : (
+          <Shell />
+        )}
       </div>
       {token && session.value ? <GuestTokenModal token={token} first onClose={() => (guestTokenNotice.value = null)} /> : null}
       {phase === 'main' ? <IncomingCall /> : null}

@@ -46,7 +46,13 @@ function ContactRow({ c, active }: { c: Contact; active: boolean }) {
         </span>
         <span class="chat-row-bottom">
           <span class="chat-row-preview truncate">
-            {c.state === 'blocked' ? 'Bloccato' : c.pendingWipe?.initiator === 'them' ? 'Chiede di cancellare la chat' : c.lastPreview || 'Nessun messaggio'}
+            {c.state === 'blocked'
+              ? 'Bloccato'
+              : c.pendingWipe?.initiator === 'them'
+                ? 'Chiede di cancellare la chat'
+                : c.pendingLevel?.initiator === 'them'
+                  ? 'Chiede di aumentare il livello di fiducia'
+                  : c.lastPreview || 'Nessun messaggio'}
           </span>
           {c.state === 'blocked' ? (
             <Badge tone="danger">Bloccato</Badge>

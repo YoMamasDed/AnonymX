@@ -53,9 +53,9 @@ L'identità di rete è distinta dalla chiave d'identità del protocollo Signal (
 
 ### 3.2 Percorsi di rete e politica ICE per livello
 
-Le chiamate e gli allegati usano WebRTC. Un collegamento diretto rivela il proprio indirizzo IP all'altra parte; passando dal relay TURN, l'altra parte vede solo l'IP del relay. La regola è decisa **da ciascun lato per l'altro**, in base al livello che *io concedo* a quel contatto (`levelIGive`):
+Le chiamate e gli allegati usano WebRTC. Un collegamento diretto rivela il proprio indirizzo IP all'altra parte; passando dal relay TURN, l'altra parte vede solo l'IP del relay. La regola è applicata **da ciascun lato** in base al livello del contatto (`levelIGive`, uguale a `levelTheyGive` dopo ogni cambio: §6):
 
-| Livello che concedo | Politica ICE | Conseguenza |
+| Livello del contatto | Politica ICE | Conseguenza |
 |---|---|---|
 | Sconosciuto | — | solo testo: nessun collegamento WebRTC |
 | Amico | `relay` | l'altro non vede il mio IP; serve un TURN |
@@ -139,6 +139,15 @@ Limiti dichiarati dall'archivio: cancellare da IndexedDB non garantisce la sovra
 
 **Un solo apritore per account.** Due schede con lo stesso archivio avrebbero ciascuna il proprio stato del ratchet e si farebbero perdere la sincronia. L'archivio si apre con un *Web Lock* (`anonymx-vault:<db>`), preso solo dopo che la password è risultata corretta (così un intruso non scopre che l'account è aperto): la seconda apertura riceve `VaultBusyError` e una frase chiara. Dove il browser non offre i Web Locks, la protezione non c'è.
 
+**«Ricordami su questo dispositivo».** È una spunta facoltativa (spenta di default, presente sia in «Accedi» sia in «Crea account»): salvando l'accesso, l'app ritrova le credenziali in un database IndexedDB a parte (`anonymx.remember.v1`, `core/remember.ts`) e all'avvio, dopo lingua e avvertenza, riapre l'archivio da sola senza chiedere la password. Le credenziali sono cifrate con AES-256-GCM (vettore casuale di 12 byte, `additionalData` fisso `ANONYMX-REMEMBER-v1`) e la chiave è una `CryptoKey` AES-GCM **non estraibile** conservata nello stesso database: nel database non c'è nulla in chiaro, ma chi può eseguire codice nella pagina può usare la chiave per decifrare. Non è quindi una protezione contro chi controlla il dispositivo sbloccato: è un modo per non digitare la password a ogni avvio. Per questo:
+
+- un accesso esplicito («Esci») o la cancellazione dell'account dimenticano il dispositivo e cancellano il database;
+- il cambio password aggiorna le credenziali ricordate;
+- il **blocco automatico** per inattività non cancella il ricordo ma alza un contrassegno (`ax.remember.locked`): al ricaricamento l'accesso automatico viene saltato e serve la password, finché non si accede di nuovo a mano;
+- se la decifratura non riesce (dati manomessi, password cambiata altrove) o l'archivio rifiuta le credenziali, il ricordo viene eliminato e si torna al modulo di accesso.
+
+Il ricordo vale solo per gli account standard (gli ospiti non hanno password) e solo nel browser in cui è stato attivato: non si sincronizza tra dispositivi.
+
 ### 5.2 Account ospite
 
 Un ospite non ha password né archivio: ha un **token di 75 caratteri** alfanumerici (circa 446 bit). Dal token si derivano, in modo deterministico, le due identità (rete Ed25519 e Signal Curve25519) e il nome. Rientrando con lo stesso token si riappare con la stessa impronta; senza token non c'è recupero. Lo stato vive solo in RAM.
@@ -148,7 +157,7 @@ Gli ospiti sono **solo testo**, in entrambe le direzioni, qualunque sia il livel
 ### 5.3 Autodistruzione, blocco, cancellazione
 
 - **Inattività** (15, 30 o 90 giorni, o mai): `core/expiry.ts` legge solo la policy in chiaro e, se il tempo è scaduto, cancella il database. Scatta quando l'app (o il service worker, dove il browser lo consente) viene eseguita dopo la scadenza, **non allo scadere esatto**: un'app web non è un demone, e chi ha il dispositivo e non apre mai l'app non fa scattare nulla.
-- **Blocco automatico** dopo N minuti in secondo piano: l'account standard si chiude e serve di nuovo la password.
+- **Blocco automatico** dopo N minuti in secondo piano: l'account standard si chiude e serve di nuovo la password (anche se il dispositivo è ricordato: §5.1).
 - **Cancellazione reciproca della chat**: una richiesta `wipe` con `req`/`ack`/`nack`. Si cancella per entrambi solo se l'altra parte conferma; se entrambi la chiedono, vale come consenso. Dopo la cancellazione si ruotano le chiavi dell'archivio. Non c'è modo di costringere l'altro a cancellare: un client modificato può rifiutare.
 
 ---
@@ -159,15 +168,20 @@ Gli ospiti sono **solo testo**, in entrambe le direzioni, qualunque sia il livel
 
 **Foto profilo, banner, cornici.** Ogni profilo ha una foto profilo (quadrata), un banner (3:1) e una cornice scelta tra 50 statiche e 50 animate (`ui/frames.ts`, SVG con animazioni SMIL senza id interni, così più avatar convivono nella stessa pagina). Le immagini ferme (JPEG, PNG, WebP) stanno entro 30 KB e viaggiano nel messaggio `img`; le GIF animate stanno entro 300 KB e vengono ricavate nel browser da un video dell'utente: l'editor permette di ritagliare l'area e scegliere un intervallo fino a 3 secondi, poi il codificatore `core/gif.ts` (senza dipendenze) riduce risoluzione, fotogrammi e colori finché il file entra nel tetto. Le GIF fino a 26 KiB viaggiano in un solo messaggio `img`, quelle più grandi a blocchi (`part`/`parts`, al massimo 12) riassemblati per contatto e slot solo se revisione, tipo e magic bytes coincidono; un blocco mancante o manomesso lascia l'immagine precedente. La cornice è un messaggio `frame` separato da `prof` (`id` vuoto = nessuna cornice), viene accettata solo tra Amici reciproci e viene scartata insieme a foto e banner quando la fiducia scende. L'esportazione GIF elimina i metadati del video sorgente, che non lascia il dispositivo.
 
-**Livelli di relazione**, assegnati da *chi riceve* a chi invia:
+**Livelli di relazione.** Il livello è **unico e reciproco** per contatto: dopo ogni cambio `levelIGive` e `levelTheyGive` coincidono, e vale per entrambi.
 
-| Livello | Che cosa può mandarmi |
+| Livello | Che cosa possono scambiarsi i due contatti |
 |---|---|
 | Sconosciuto | testo |
-| Amico | + foto, note vocali e brevi video (compressi/limitati), foto profilo, chiamate vocali |
+| Amico | + foto, note vocali e brevi video (compressi/limitati), foto profilo, banner, cornici, chiamate vocali |
 | Amico Fidato | + file e documenti non compressi (fino a 64 MiB) |
 
-L'**applicazione è in ricezione**: ciò che non è permesso viene scartato dal destinatario, qualunque cosa faccia il mittente (`domain/permissions.ts`). L'interfaccia di chi invia usa il livello che l'altro concede solo per non offrire azioni destinate a fallire. Per concedere «Amico Fidato» bisogna aver confrontato il numero di sicurezza.
+- **Salire di livello richiede il consenso dell'altro.** `setLevel` verso un livello più alto invia `lvlreq` e segna `pendingLevel = { level, initiator: 'me' }`; nulla cambia finché l'altro non risponde `lvlres accept: true` (`respondLevel`), momento in cui il livello viene impostato per entrambi (e partono foto profilo, banner e cornici se ora permessi). Un rifiuto (`accept: false`) lascia tutto com'era e avvisa chi aveva chiesto; la richiesta si può annullare (`cancelLevelRequest`), una sola richiesta per volta può restare in attesa e `pendingLevel` sopravvive al riavvio (la consegna la garantisce la coda dei messaggi con le sue ritrasmissioni). Se arrivano richieste incrociate, quella che trova una mia richiesta già in attesa viene declinata.
+- **Scendere di livello è immediato e unilaterale.** `setLevel` verso un livello più basso o uguale invia `lvl` e abbassa il livello per entrambi (`dropOwnLevel`): azzera ogni richiesta in attesa (rispondendo `accept: false`), scarta foto profilo, banner e cornici non più permessi, interrompe allegati e chiamate in corso. Anche `setVerified(false)` su un contatto «Amico Fidato» fa scendere subito ad «Amico». Alla ricezione di un `lvl` più basso di una richiesta in attesa, la richiesta viene annullata.
+- **Amico Fidato** richiede che chi propone il livello abbia confrontato il numero di sicurezza (`verified`); chi riceve la richiesta dà il consenso esplicito con «Accetta» (o «Rifiuta»). Togliendo la verifica, il livello scende ad Amico.
+- I contatti creati prima di questo modello possono avere ancora `levelIGive ≠ levelTheyGive` finché non cambiano livello; al primo cambio si allineano.
+
+L'**applicazione è in ricezione**: ciò che non è permesso viene scartato dal destinatario, qualunque cosa faccia il mittente (`domain/permissions.ts`), e un `lvl` o `lvlres` che non rispetta i prerequisiti viene ignorato o declinato. L'interfaccia usa il livello corrente solo per non offrire azioni destinate a fallire; la richiesta in arrivo compare come avviso nella scheda del contatto, come banner in chat e come anteprima nell'elenco chat, con i pulsanti Accetta/Rifiuta (per chi riceve) o Annulla richiesta (per chi l'ha inviata).
 
 **Filtro anti-ospite.** Un interruttore comunica al server, nell'`AUTH`, che non si vogliono messaggi dagli ospiti; il server non li inoltra, con lo stesso silenzio di un destinatario offline (§10.3). Il filtro è **cooperativo**: il tuo client scarta comunque le richieste degli ospiti, ma non può obbligare un server ostile a farlo.
 
@@ -248,6 +262,8 @@ Consideriamo: (a) chi **intercetta la rete**; (b) chi **gestisce il server di se
 | Un contatto «sconosciuto» che vuole il tuo IP | relay-only per i livelli bassi (§3.2) | il TURN vede gli IP; servono un TURN e una sua gestione onesta |
 | Un client modificato che ti manda ciò che non vuoi | applicazione dei livelli in ricezione (§6) | — |
 | Furto del dispositivo (spento/bloccato) | archivio cifrato con Argon2id, blocco automatico, tenda | password debole; app sbloccata |
+| Dispositivo sbloccato con «Ricordami» attivo | ricordo spento di default; si cancella con «Esci»; il blocco automatico salta l'accesso automatico (§5.1) | chi usa il dispositivo aperto entra senza password, come con una sessione già aperta |
+| Livello di fiducia alzato da un client modificato o di nascosto | `lvlreq` non cambia nulla senza `lvlres accept: true` dell'altro; applicazione in ricezione (§6) | chi accetta senza leggere; confronto del numero di sicurezza per l'Amico Fidato |
 | Plugin che fa uscire dati | Worker senza rete, nessun import, CSP propria (§9) | difetto del browser |
 | Pagina compromessa da HTML iniettato | CSP rigida: nessuno script in linea, niente `eval` | chi pubblica l'app può servirne una alterata |
 

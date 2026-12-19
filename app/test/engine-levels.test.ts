@@ -9,6 +9,7 @@ import { InnerType, buildRequestBody, encodeInner, newId16 } from '../src/domain
 import { SignalCore } from '../src/core/signal';
 import { MemoryStorage } from '../src/core/storage';
 import {
+  agreeLevel,
   allMessages,
   befriend,
   fakeJpeg,
@@ -68,12 +69,14 @@ describe('livelli e foto profilo', () => {
     await bob.m.setOwnImage('pfp', jpg, 'image/jpeg');
 
     await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'friend', 'Bob sa del livello di Alice');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta di Alice');
     await quiet(300);
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
     expect(await alice.m.getContactImage(bob.m.fingerprint, 'pfp')).toBeUndefined();
 
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await bob.m.respondLevel(alice.m.fingerprint, true);
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'Bob riceve la foto di Alice');
     await waitUntil(async () => (await alice.m.getContactImage(bob.m.fingerprint, 'pfp')) !== undefined, 'Alice riceve la foto di Bob');
     const seen = (await bob.m.getContactImage(alice.m.fingerprint, 'pfp'))!;
@@ -82,22 +85,27 @@ describe('livelli e foto profilo', () => {
     const seenByAlice = (await alice.m.getContactImage(bob.m.fingerprint, 'pfp'))!;
     expect(seenByAlice.mime).toBe('image/jpeg');
     expect(sameBytes(seenByAlice.data, jpg)).toBe(true);
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('friend');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('friend');
 
     await bob.m.setLevel(alice.m.fingerprint, 'unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('unknown');
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
     expect(bob.m.getContact(alice.m.fingerprint)!.hasPfp).toBe(false);
     await waitUntil(async () => (await alice.m.getContactImage(bob.m.fingerprint, 'pfp')) === undefined, 'la foto di Bob esce dal vista di Alice');
     expect(alice.m.getContact(bob.m.fingerprint)!.hasPfp).toBe(false);
 
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Alice riceve la richiesta di Bob');
+    await alice.m.respondLevel(bob.m.fingerprint, true);
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'la foto di Alice torna');
     await waitUntil(async () => (await alice.m.getContactImage(bob.m.fingerprint, 'pfp')) !== undefined, 'la foto di Bob torna');
   });
 
   it('togliere la propria foto la toglie anche ai contatti; cambiare nome e biografia si propaga', async () => {
     const { alice, bob } = await pair();
-    await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     await alice.m.setOwnImage('banner', fakeJpeg(70), 'image/jpeg');
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'banner')) !== undefined, 'banner ricevuto');
 
@@ -114,7 +122,7 @@ describe('livelli e foto profilo', () => {
     const { alice, bob } = await pair();
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(fakePng(64)), rev: 9 });
     await waitUntil(() => alice.m.pendingOutbox === 0, 'il messaggio è stato consumato e confermato');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     await quiet(300);
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
     expect(bob.m.getContact(alice.m.fingerprint)!.hasPfp).toBe(false);
@@ -122,8 +130,7 @@ describe('livelli e foto profilo', () => {
 
   it('immagini con tipo dichiarato falso, troppo grandi o di formato non ammesso vengono scartate', async () => {
     const { alice, bob } = await pair();
-    await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     const good = fakePng(64);
     await alice.m.setOwnImage('pfp', good, 'image/png');
     await waitUntil(async () => (await bob.m.getContactImage(alice.m.fingerprint, 'pfp')) !== undefined, 'foto valida ricevuta');
@@ -147,8 +154,7 @@ describe('cornici e GIF animate del profilo', () => {
     await quiet(300);
     expect(bob.m.getContactFrame(alice.m.fingerprint)).toBe('');
 
-    await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === 'a-07', 'Bob vede la cornice di Alice');
     expect(bob.m.getContact(alice.m.fingerprint)!.frame).toBe('a-07');
 
@@ -170,6 +176,8 @@ describe('cornici e GIF animate del profilo', () => {
     expect(alice.m.getContact(bob.m.fingerprint)!.frame).toBe('');
 
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Alice riceve la richiesta di Bob');
+    await alice.m.respondLevel(bob.m.fingerprint, true);
     await waitUntil(() => bob.m.getContactFrame(alice.m.fingerprint) === 'a-20', 'la cornice di Alice torna');
     await waitUntil(() => alice.m.getContactFrame(bob.m.fingerprint) === 'f-05', 'la cornice di Bob torna');
   });
@@ -178,7 +186,7 @@ describe('cornici e GIF animate del profilo', () => {
     const { alice, bob } = await pair();
     await forgeSend(alice, bob.m.fingerprint, { k: 'frame', id: 'a-01', rev: 99 });
     await waitUntil(() => alice.m.pendingOutbox === 0, 'messaggio consumato');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     await quiet(300);
     expect(bob.m.getContactFrame(alice.m.fingerprint)).toBe('');
     expect(bob.m.getContact(alice.m.fingerprint)!.frame).toBe('');
@@ -197,8 +205,7 @@ describe('cornici e GIF animate del profilo', () => {
 
   it('una GIF animata grande viaggia a blocchi e viene riassemblata integra', async () => {
     const { alice, bob } = await pair();
-    await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     const big = fakeGif(70_000);
     expect(big.length).toBeGreaterThan(LIMITS.imageChunkBytes * 2);
     expect(big.length).toBeLessThanOrEqual(LIMITS.animatedBytes);
@@ -220,8 +227,7 @@ describe('cornici e GIF animate del profilo', () => {
 
   it('blocchi incompleti, manomessi o con numero errato non producono alcuna immagine', async () => {
     const { alice, bob } = await pair();
-    await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     const part = LIMITS.imageChunkBytes;
     const gif = fakeGif(part * 2, 5);
     const c0 = gif.subarray(0, part);
@@ -260,12 +266,10 @@ describe('cornici e GIF animate del profilo', () => {
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/gif', data: b64(gif.subarray(0, part)), rev: 1, part: 0, parts: 2 });
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/gif', data: b64(gif.subarray(part)), rev: 1, part: 1, parts: 2 });
     await waitUntil(() => alice.m.pendingOutbox === 0, 'consumato');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
+    await agreeLevel(alice, bob, 'friend');
     await quiet(300);
     expect(await bob.m.getContactImage(alice.m.fingerprint, 'pfp')).toBeUndefined();
 
-    await alice.m.setLevel(bob.m.fingerprint, 'friend');
-    await bob.m.setLevel(alice.m.fingerprint, 'friend');
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(gif.subarray(0, part)), rev: 7, part: 0, parts: 2 });
     await forgeSend(alice, bob.m.fingerprint, { k: 'img', slot: 'pfp', mime: 'image/png', data: b64(gif.subarray(part)), rev: 7, part: 1, parts: 2 });
     await waitUntil(() => alice.m.pendingOutbox === 0, 'consumato');
@@ -282,12 +286,25 @@ describe('Amico Fidato', () => {
 
     await alice.m.setVerified(bob.m.fingerprint, true);
     await alice.m.setLevel(bob.m.fingerprint, 'trusted');
-    expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('trusted');
-    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'trusted', 'Bob vede Amico Fidato');
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(alice.m.getContact(bob.m.fingerprint)!.pendingLevel).toMatchObject({ level: 'trusted', initiator: 'me' });
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta di Amico Fidato');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    await bob.m.respondLevel(alice.m.fingerprint, true);
+    await waitUntil(
+      () => alice.m.getContact(bob.m.fingerprint)!.levelIGive === 'trusted' && bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'trusted',
+      'Bob vede Amico Fidato',
+    );
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('trusted');
+    expect(alice.m.getContact(bob.m.fingerprint)!.pendingLevel).toBeNull();
 
     await alice.m.setVerified(bob.m.fingerprint, false);
     expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('friend');
-    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'friend', 'Bob vede il livello sceso');
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelTheyGive).toBe('friend');
+    await waitUntil(
+      () => bob.m.getContact(alice.m.fingerprint)!.levelTheyGive === 'friend' && bob.m.getContact(alice.m.fingerprint)!.levelIGive === 'friend',
+      'Bob vede il livello sceso',
+    );
   });
 
   it('un livello inviato più volte uguale non genera traffico inutile', async () => {
@@ -461,23 +478,147 @@ describe('ripristino della sessione', () => {
   });
 });
 
+describe('richiesta di livello: salire serve a due, scendere basta uno', () => {
+  it('alzare il livello invia una richiesta e cambia per entrambi solo dopo l\'accettazione', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    expect(alice.m.getContact(bob.m.fingerprint)!.pendingLevel).toMatchObject({ level: 'friend', initiator: 'me' });
+
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    expect(bob.events.some((e) => e.type === 'notice' && /livello di fiducia ad Amico per entrambi/.test(e.text))).toBe(true);
+    await quiet(250);
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('unknown');
+
+    await bob.m.respondLevel(alice.m.fingerprint, true);
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('friend');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('friend');
+    expect(bob.m.getContact(alice.m.fingerprint)!.pendingLevel).toBeNull();
+    await waitUntil(
+      () =>
+        alice.m.getContact(bob.m.fingerprint)!.levelIGive === 'friend' &&
+        alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'friend' &&
+        alice.m.getContact(bob.m.fingerprint)!.pendingLevel === null,
+      'Alice riceve l\'accettazione',
+    );
+    expect(alice.events.some((e) => e.type === 'notice' && /ha accettato: il livello di fiducia è ora Amico per entrambi/.test(e.text))).toBe(true);
+    await expect(bob.m.respondLevel(alice.m.fingerprint, true)).rejects.toBeInstanceOf(UserError);
+  });
+
+  it('un rifiuto lascia il livello com\'era e avvisa chi ha chiesto', async () => {
+    const { alice, bob } = await pair();
+    await agreeLevel(alice, bob, 'friend');
+    await alice.m.setLevel(bob.m.fingerprint, 'unknown');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelIGive === 'unknown', 'Bob torna a Sconosciuto');
+
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta');
+    await bob.m.respondLevel(alice.m.fingerprint, false);
+    expect(bob.m.getContact(alice.m.fingerprint)!.pendingLevel).toBeNull();
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.pendingLevel === null, 'Alice riceve il rifiuto');
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    expect(alice.events.some((e) => e.type === 'notice' && /ha rifiutato la richiesta/.test(e.text))).toBe(true);
+
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'seconda richiesta');
+    expect(bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.level).toBe('friend');
+  });
+
+  it('abbassare il livello è immediato, vale per entrambi e annulla la richiesta in attesa', async () => {
+    const { alice, bob } = await pair();
+    await agreeLevel(alice, bob, 'friend');
+    await alice.m.setVerified(bob.m.fingerprint, true);
+    await alice.m.setLevel(bob.m.fingerprint, 'trusted');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.level === 'trusted', 'Bob riceve la richiesta di Amico Fidato');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('friend');
+
+    await bob.m.setLevel(alice.m.fingerprint, 'unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.pendingLevel).toBeNull();
+    await waitUntil(
+      () =>
+        alice.m.getContact(bob.m.fingerprint)!.levelIGive === 'unknown' &&
+        alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'unknown' &&
+        alice.m.getContact(bob.m.fingerprint)!.pendingLevel === null,
+      'Alice vede il livello sceso e la richiesta annullata',
+    );
+    await quiet(150);
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    await expect(bob.m.respondLevel(alice.m.fingerprint, true)).rejects.toBeInstanceOf(UserError);
+  });
+
+  it('chi ha inviato la richiesta può annullarla; chi la riceve no', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta');
+    await expect(bob.m.cancelLevelRequest(alice.m.fingerprint)).rejects.toBeInstanceOf(UserError);
+
+    await alice.m.cancelLevelRequest(bob.m.fingerprint);
+    expect(alice.m.getContact(bob.m.fingerprint)!.pendingLevel).toBeNull();
+    expect(alice.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('unknown');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel === null, 'Bob vede la richiesta annullata');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelTheyGive).toBe('unknown');
+    await expect(alice.m.cancelLevelRequest(bob.m.fingerprint)).rejects.toBeInstanceOf(UserError);
+
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.level === 'friend', 'nuova richiesta dopo l\'annullamento');
+  });
+
+  it('una richiesta in arrivo mentre ne ho una mia in attesa viene declinata', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta');
+    await expect(bob.m.setLevel(alice.m.fingerprint, 'friend')).rejects.toThrow(/richiesta di livello da confermare/);
+
+    await forgeSend(bob, alice.m.fingerprint, { k: 'lvlreq', level: 'friend' });
+    await waitUntil(() => alice.m.pendingOutbox === 0, 'la richiesta di Bob è stata consumata');
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    await waitUntil(
+      () =>
+        bob.m.getContact(alice.m.fingerprint)!.pendingLevel === null &&
+        alice.m.getContact(bob.m.fingerprint)!.pendingLevel?.initiator === 'me' &&
+        alice.m.getContact(bob.m.fingerprint)!.levelIGive === 'unknown',
+      'Bob riceve il rifiuto della sua richiesta',
+    );
+    await alice.m.cancelLevelRequest(bob.m.fingerprint);
+    await quiet(150);
+    expect(bob.m.getContact(alice.m.fingerprint)!.levelIGive).toBe('unknown');
+    expect(bob.m.getContact(alice.m.fingerprint)!.pendingLevel).toBeNull();
+  });
+});
+
 describe('persistenza del motore (stesso storage, riavvio)', () => {
   it('dopo un riavvio i contatti, la sessione e le conversazioni continuano', async () => {
     const { alice, bob } = await pair();
     await alice.m.sendText(bob.m.fingerprint, 'prima del riavvio');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).length === 1, 'consegnato');
     await alice.m.setLevel(bob.m.fingerprint, 'friend');
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Bob riceve la richiesta');
 
     const alice2 = await restartPeer(server, alice);
     peers.push(alice2);
-    expect(alice2.m.listContacts()).toHaveLength(1);
-    expect(alice2.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('friend');
-    expect(await textsIn(bob, alice.m.fingerprint)).toEqual(['prima del riavvio']);
+    expect(alice2.m.getContact(bob.m.fingerprint)!.pendingLevel).toMatchObject({ level: 'friend', initiator: 'me' });
+    await bob.m.respondLevel(alice2.m.fingerprint, true);
+    await waitUntil(
+      () => alice2.m.getContact(bob.m.fingerprint)!.levelIGive === 'friend' && bob.m.getContact(alice2.m.fingerprint)!.levelTheyGive === 'friend',
+      'la richiesta sopravvive al riavvio',
+    );
 
-    await alice2.m.sendText(bob.m.fingerprint, 'dopo il riavvio');
-    await bob.m.sendText(alice2.m.fingerprint, 'ricevuto');
-    await waitUntil(async () => (await textsIn(bob, alice2.m.fingerprint)).includes('dopo il riavvio'), 'dopo il riavvio');
-    await waitUntil(async () => (await textsIn(alice2, bob.m.fingerprint)).includes('ricevuto'), 'risposta');
+    const alice3 = await restartPeer(server, alice2);
+    peers.push(alice3);
+    expect(alice3.m.getContact(bob.m.fingerprint)!.levelIGive).toBe('friend');
+    expect(alice3.m.getContact(bob.m.fingerprint)!.pendingLevel).toBeNull();
+    await alice3.m.sendText(bob.m.fingerprint, 'dopo il riavvio');
+    await bob.m.sendText(alice3.m.fingerprint, 'ricevuto');
+    await waitUntil(async () => (await textsIn(bob, alice3.m.fingerprint)).includes('dopo il riavvio'), 'dopo il riavvio');
+    await waitUntil(async () => (await textsIn(alice3, bob.m.fingerprint)).includes('ricevuto'), 'risposta');
   });
 
   it('una nuova identità ma lo stesso nome non è lo stesso contatto', async () => {

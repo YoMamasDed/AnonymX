@@ -10,6 +10,7 @@ import {
   createStandard,
   defaultServerUrl,
   describeError,
+  deviceRemembered,
   language,
   notify,
   openLanguagePicker,
@@ -85,6 +86,7 @@ function LoginForm() {
   const [username, setUsername] = useState(rememberedUsername.value);
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(rememberedUsername.value !== '');
+  const [rememberOnDevice, setRememberOnDevice] = useState(deviceRemembered.value);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
 
@@ -94,7 +96,7 @@ function LoginForm() {
     setError(null);
     setProgress(0);
     try {
-      await signInStandard(username, password, setProgress);
+      await signInStandard(username, password, setProgress, { rememberDevice: rememberOnDevice });
       rememberUsername(remember ? username.trim() : null);
     } catch (err) {
       setError(describeError(err));
@@ -128,6 +130,12 @@ function LoginForm() {
         error={error}
       />
       <Switch
+        checked={rememberOnDevice}
+        onChange={setRememberOnDevice}
+        label={t('auth.rememberDevice')}
+        description={t('auth.rememberDeviceDesc')}
+      />
+      <Switch
         checked={remember}
         onChange={setRemember}
         label={t('auth.rememberUser')}
@@ -147,6 +155,7 @@ function CreateForm() {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [understood, setUnderstood] = useState(false);
+  const [rememberOnDevice, setRememberOnDevice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
 
@@ -160,7 +169,7 @@ function CreateForm() {
     setError(null);
     setProgress(0);
     try {
-      await createStandard({ username, password, displayName }, setProgress);
+      await createStandard({ username, password, displayName }, setProgress, { rememberDevice: rememberOnDevice });
     } catch (err) {
       setError(describeError(err));
       setProgress(null);
@@ -238,6 +247,12 @@ function CreateForm() {
           <b>Nessun recupero.</b> Se dimentichi la password, l'account e le chat sono persi. Non c'è e-mail né numero a cui chiedere un ripristino.
         </div>
       </div>
+      <Switch
+        checked={rememberOnDevice}
+        onChange={setRememberOnDevice}
+        label={t('auth.rememberDevice')}
+        description={t('auth.rememberDeviceDesc')}
+      />
       <Switch checked={understood} onChange={setUnderstood} label="Ho capito, ricorderò la password" />
       {error ? (
         <p class="field-error" role="alert">

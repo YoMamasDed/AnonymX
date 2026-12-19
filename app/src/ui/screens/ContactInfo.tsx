@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { allowed, canSetLevel, type Capability } from '../../domain/permissions';
+import { allowed, canSetLevel, levelRank, type Capability } from '../../domain/permissions';
 import { LEVEL_LABEL, LEVELS, type Level } from '../../domain/types';
 import { Badge, Button, Card, Segmented, Switch, TextInput, PageBar, confirmDialog } from '../components';
 import { useContactImage } from '../hooks';
@@ -82,6 +82,34 @@ export function ContactInfo({ id }: { id: string }) {
     return r.ok ? null : (r.reason ?? null);
   };
   const reason = levelReason('trusted') ?? levelReason('friend');
+  const pending = c.pendingLevel;
+
+  const changeLevel = async (level: Level) => {
+    const raising = levelRank(level) > levelRank(c.levelIGive);
+    if (await attempt(() => m.setLevel(id, level))) {
+      if (raising) notify(`Richiesta inviata a ${name} per il livello ${LEVEL_LABEL[level]}. Il livello cambia per entrambi solo se accetta.`, 'ok', 7000);
+    }
+  };
+  const respondLevel = async (accept: boolean) => {
+    const target = pending?.level ?? c.levelIGive;
+    if (await attempt(() => m.respondLevel(id, accept))) {
+      notify(
+        accept ? `Livello impostato su ${LEVEL_LABEL[target]} per entrambi.` : "Richiesta rifiutata: il livello resta com'è.",
+        accept ? 'ok' : 'info',
+      );
+    }
+  };
+  const cancelLevel = async () => {
+    if (await attempt(() => m.cancelLevelRequest(id))) notify('Richiesta di livello annullata.', 'info');
+  };
+  const levelDisabled = (level: Level): boolean =>
+    blocked || (level !== c.levelIGive && (levelReason(level) !== null || (pending !== null && levelRank(level) > levelRank(c.levelIGive))));
+  const levelTitle = (level: Level): string | undefined => {
+    if (pending !== null && levelRank(level) > levelRank(c.levelIGive)) {
+      return pending.initiator === 'them' ? "C'è una richiesta di livello da confermare." : "C'è già una richiesta di livello in attesa di risposta.";
+    }
+    return levelReason(level) ?? undefined;
+  };
 
   return (
     <>
@@ -141,14 +169,46 @@ export function ContactInfo({ id }: { id: string }) {
               <Segmented<Level>
                 label="Livello di fiducia"
                 value={c.levelIGive}
-                onChange={(level) => void attempt(() => m.setLevel(id, level))}
+                onChange={(level) => void changeLevel(level)}
                 options={LEVELS.map((level) => ({
                   value: level,
                   label: LEVEL_LABEL[level],
-                  disabled: blocked || (level !== c.levelIGive && levelReason(level) !== null),
-                  title: levelReason(level) ?? undefined,
+                  disabled: levelDisabled(level),
+                  title: levelTitle(level),
                 }))}
               />
+              {pending?.initiator === 'them' ? (
+                <div class="callout callout-warn" role="alert">
+                  <Icon name="clock" size={18} />
+                  <div class="grow stack" style={{ gap: '8px' }}>
+                    <div>
+                      <b>{name}</b> chiede di portare il livello di fiducia ad <b>{LEVEL_LABEL[pending.level]}</b> per entrambi.
+                    </div>
+                    <div class="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                      <Button size="sm" variant="primary" onClick={() => void respondLevel(true)}>
+                        Accetta
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => void respondLevel(false)}>
+                        Rifiuta
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : pending?.initiator === 'me' ? (
+                <div class="callout" role="status">
+                  <Icon name="clock" size={18} />
+                  <div class="grow stack" style={{ gap: '8px' }}>
+                    <div>
+                      Hai chiesto a <b>{name}</b> di portare il livello ad <b>{LEVEL_LABEL[pending.level]}</b>. Il livello cambia per entrambi solo se accetta.
+                    </div>
+                    <div class="row">
+                      <Button size="sm" variant="ghost" onClick={() => void cancelLevel()}>
+                        Annulla richiesta
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               <div class="level-note">
                 <b>{LEVEL_LABEL[c.levelIGive]}.</b> {guest ? 'Gli ospiti restano sempre al livello Sconosciuto: solo testo, in entrambe le direzioni.' : LEVEL_TEXT[c.levelIGive]}
               </div>
@@ -162,7 +222,8 @@ export function ContactInfo({ id }: { id: string }) {
               {reason && !guest ? <p class="small muted">{reason}</p> : null}
               {!guest ? <p class="small muted">{routeText(c.levelIGive, ownSettings.value?.useTurnRelay ?? false)}</p> : null}
               <p class="small muted">
-                Scegli cosa <b>ricevi</b> da {name}. Lui ha impostato per te: {guest ? 'solo testo' : LEVEL_LABEL[c.levelTheyGive]}.
+                Scegli cosa <b>ricevi</b> da {name}. Per salire di livello serve che anche {name} accetti la richiesta; per scendere basta la tua scelta. Lui ha impostato per te:{' '}
+                {guest ? 'solo testo' : LEVEL_LABEL[c.levelTheyGive]}.
               </p>
             </div>
           </Card>

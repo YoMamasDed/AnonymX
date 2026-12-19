@@ -24,6 +24,12 @@ export interface PendingWipe {
   at: number;
 }
 
+export interface PendingLevel {
+  level: Level;
+  initiator: 'me' | 'them';
+  at: number;
+}
+
 export interface Contact {
   id: string;
   ed: string;
@@ -47,6 +53,7 @@ export interface Contact {
   lastPreview: string;
   lastResyncTs: number;
   pendingWipe: PendingWipe | null;
+  pendingLevel: PendingLevel | null;
 }
 
 export type MessageStatus = 'queued' | 'sent' | 'delivered' | 'failed';

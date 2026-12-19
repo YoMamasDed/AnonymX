@@ -41,7 +41,7 @@ try {
   await p.getByLabel('Nome visibile').fill('Alice');
   await p.getByLabel('Password', { exact: true }).fill('una frase lunga e unica 2026');
   await p.getByLabel('Ripeti la password').fill('una frase lunga e unica 2026');
-  await p.locator('.switch').click();
+  await p.getByRole('switch', { name: 'Ho capito, ricorderò la password' }).click();
   await p.getByRole('button', { name: 'Crea account' }).last().click();
   await p.waitForSelector('.shell', { timeout: 60000 });
   await createAccount(bob.page, { username: 'bob', displayName: 'Bob' });

@@ -9,6 +9,7 @@ import { BrowserRtc } from '../net/rtc';
 import type { ConnectionState } from '../net/signaling';
 import { PluginHost, type PluginInfo } from '../plugins/host';
 import { WorkerRunner, browserWorkerFactory } from '../plugins/runner';
+import { forgetRememberedCredentials, loadRememberedCredentials, saveRememberedCredentials } from '../core/remember';
 import { VaultCorruptError } from '../core/vault';
 import { setFormatLocale } from './format';
 import { applyDocumentLanguage, translate, type I18nKey } from './i18n';
@@ -140,6 +141,77 @@ export function rememberUsername(name: string | null): void {
   rememberedUsername.value = name ?? '';
   if (name) store.set('ax.user', name);
   else store.remove('ax.user');
+}
+
+const REMEMBER_LOCK_KEY = 'ax.remember.locked';
+export const deviceRemembered = signal(false);
+export const authResuming = signal(false);
+let resumeStarted = false;
+
+function clearRememberLock(): void {
+  store.remove(REMEMBER_LOCK_KEY);
+}
+
+async function applyRememberPreference(username: string, password: string, remember: boolean): Promise<void> {
+  try {
+    if (remember) {
+      await saveRememberedCredentials(username.trim(), password);
+      deviceRemembered.value = true;
+    } else {
+      const had = deviceRemembered.value;
+      await forgetRememberedCredentials();
+      deviceRemembered.value = false;
+      if (had) notify("Questo dispositivo non ricorderà più l'accesso.", 'info');
+    }
+    clearRememberLock();
+  } catch {
+    if (remember) notify('Non riesco a ricordare il dispositivo su questo browser.', 'warn');
+  }
+}
+
+export async function updateRememberedPassword(newPassword: string): Promise<void> {
+  if (!deviceRemembered.value) return;
+  const username = session.value?.username;
+  if (!username) return;
+  try {
+    const current = await loadRememberedCredentials();
+    if (!current || current.username !== username) return;
+    await saveRememberedCredentials(username, newPassword);
+  } catch {
+    return;
+  }
+}
+
+export async function resumeRememberedSession(): Promise<void> {
+  if (resumeStarted) return;
+  resumeStarted = true;
+  if (session.value) return;
+  authResuming.value = true;
+  try {
+    const locked = store.get(REMEMBER_LOCK_KEY) === '1';
+    const creds = await loadRememberedCredentials();
+    if (!creds) {
+      deviceRemembered.value = false;
+      return;
+    }
+    deviceRemembered.value = true;
+    rememberUsername(creds.username);
+    if (locked) return;
+    const s = await accountService().login({ username: creds.username, password: creds.password });
+    clearRememberLock();
+    await attach(s);
+  } catch (e) {
+    if (e instanceof VaultAuthError) {
+      await forgetRememberedCredentials().catch(() => undefined);
+      deviceRemembered.value = false;
+    } else if (e instanceof VaultBusyError) {
+      notify("Questo account è già aperto in un'altra scheda o finestra.", 'warn');
+    } else {
+      notify("Non riesco a riprendere l'accesso automatico: accedi di nuovo.", 'warn');
+    }
+  } finally {
+    authResuming.value = false;
+  }
 }
 
 export { parseHash, toHash } from './route';
@@ -392,16 +464,24 @@ async function attach(s: Session): Promise<void> {
   navigate({ name: 'chats' }, true);
 }
 
-export async function signInStandard(username: string, password: string, onProgress?: (f: number) => void): Promise<void> {
+export async function signInStandard(
+  username: string,
+  password: string,
+  onProgress?: (f: number) => void,
+  options: { rememberDevice?: boolean } = {},
+): Promise<void> {
   const s = await accountService().login({ username, password }, onProgress);
+  await applyRememberPreference(username, password, options.rememberDevice === true);
   await attach(s);
 }
 
 export async function createStandard(
   input: { username: string; password: string; displayName: string },
   onProgress?: (f: number) => void,
+  options: { rememberDevice?: boolean } = {},
 ): Promise<void> {
   const s = await accountService().createStandard(input, onProgress);
+  await applyRememberPreference(input.username, input.password, options.rememberDevice === true);
   await attach(s);
 }
 
@@ -417,8 +497,13 @@ export async function purgeExpiredAccounts(): Promise<number> {
   return accountService().purgeExpired();
 }
 
-export async function signOut(): Promise<void> {
+export async function signOut(options: { keepRemembered?: boolean } = {}): Promise<void> {
   const s = session.value;
+  if (!options.keepRemembered) {
+    await forgetRememberedCredentials().catch(() => undefined);
+    deviceRemembered.value = false;
+    clearRememberLock();
+  }
   unsubscribe?.();
   unsubscribe = null;
   stopPlugins();
@@ -438,6 +523,12 @@ export async function signOut(): Promise<void> {
   navigate({ name: 'chats' }, true);
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
   await s?.close();
+}
+
+export async function lockForInactivity(): Promise<void> {
+  if (!session.value) return;
+  if (deviceRemembered.value) store.set(REMEMBER_LOCK_KEY, '1');
+  await signOut({ keepRemembered: true });
 }
 
 export function engine(): Messenger {

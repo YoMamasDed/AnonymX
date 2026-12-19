@@ -3,7 +3,7 @@ import { generateGuestToken, guestMaterial } from '../../src/core/guest';
 import { generateIdentity, type Identity } from '../../src/core/identity';
 import { MemoryStorage, type Storage } from '../../src/core/storage';
 import { Messenger, type MessengerEvent } from '../../src/domain/engine';
-import type { Kind, StoredMessage } from '../../src/domain/types';
+import type { Kind, Level, StoredMessage } from '../../src/domain/types';
 import type { RtcFactory } from '../../src/domain/rtc';
 import type { AppMessage } from '../../src/domain/wire';
 import { SignalingClient } from '../../src/net/signaling';
@@ -149,6 +149,30 @@ export async function befriend(a: Peer, b: Peer, text = 'ciao'): Promise<void> {
   await waitUntil(() => b.m.listIncoming().some((r) => r.id === a.m.fingerprint), `${b.name} riceve la richiesta di ${a.name}`);
   await b.m.acceptRequest(a.m.fingerprint);
   await settled(a, b);
+}
+
+export async function agreeLevel(a: Peer, b: Peer, level: Level): Promise<void> {
+  const aFp = a.m.fingerprint;
+  const bFp = b.m.fingerprint;
+  await a.m.setLevel(bFp, level);
+  await waitUntil(
+    () => b.m.getContact(aFp)?.pendingLevel?.initiator === 'them' && b.m.getContact(aFp)?.pendingLevel?.level === level,
+    `${b.name} riceve la richiesta di livello ${level} da ${a.name}`,
+  );
+  await b.m.respondLevel(aFp, true);
+  await waitUntil(() => {
+    const ca = a.m.getContact(bFp);
+    const cb = b.m.getContact(aFp);
+    return (
+      ca?.levelIGive === level &&
+      ca?.levelTheyGive === level &&
+      cb?.levelIGive === level &&
+      cb?.levelTheyGive === level &&
+      ca.pendingLevel === null &&
+      cb.pendingLevel === null
+    );
+  }, `${a.name} e ${b.name} al livello ${level}`);
+  await waitUntil(() => a.m.pendingOutbox === 0 && b.m.pendingOutbox === 0, 'code di invio vuote');
 }
 
 export async function settled(a: Peer, b: Peer): Promise<void> {

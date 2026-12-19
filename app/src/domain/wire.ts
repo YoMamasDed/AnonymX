@@ -271,6 +271,8 @@ export type AppMessage =
   | { k: 'ack'; mids: string[] }
   | { k: 'rcpt'; mids: string[] }
   | { k: 'lvl'; level: Level }
+  | { k: 'lvlreq'; level: Level }
+  | { k: 'lvlres'; level: Level; accept: boolean }
   | { k: 'prof'; name: string; bio: string; rev: number; clear?: ImageSlot[] }
   | { k: 'frame'; id: string; rev: number }
   | { k: 'img'; slot: ImageSlot; mime: string; data: string; rev: number; part?: number; parts?: number }
@@ -322,6 +324,10 @@ export function parseAppMessage(bytes: Uint8Array): AppMessage | null {
         : null;
     case 'lvl':
       return isLevel(o.level) ? { k: 'lvl', level: o.level } : null;
+    case 'lvlreq':
+      return isLevel(o.level) ? { k: 'lvlreq', level: o.level } : null;
+    case 'lvlres':
+      return isLevel(o.level) && typeof o.accept === 'boolean' ? { k: 'lvlres', level: o.level, accept: o.accept } : null;
     case 'prof': {
       if (!(str(o.name, 200) && str(o.bio, LIMITS.bioChars * 4) && typeof o.rev === 'number' && Number.isSafeInteger(o.rev) && o.rev >= 0)) {
         return null;

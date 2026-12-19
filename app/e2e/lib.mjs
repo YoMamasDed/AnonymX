@@ -15,7 +15,7 @@ export async function createAccount(page, { username, displayName, password = PA
   await page.getByLabel('Nome visibile').fill(displayName);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Ripeti la password').fill(password);
-  await page.locator('.switch').click();
+  await page.getByRole('switch', { name: 'Ho capito, ricorderò la password' }).click();
   await page.getByRole('button', { name: 'Crea account' }).last().click();
   await page.waitForSelector('.shell', { timeout: 60_000 });
 }

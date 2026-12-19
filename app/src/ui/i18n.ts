@@ -263,6 +263,9 @@ export type I18nKey =
   | 'auth.copyPassword'
   | 'auth.rememberUser'
   | 'auth.rememberUserDesc'
+  | 'auth.rememberDevice'
+  | 'auth.rememberDeviceDesc'
+  | 'auth.resuming'
   | 'auth.guestCallout'
   | 'auth.createBtn'
   | 'auth.loginBtn'
@@ -332,6 +335,9 @@ const IT: Dict = {
   'auth.copyPassword': 'Copia password',
   'auth.rememberUser': 'Ricorda il nome utente',
   'auth.rememberUserDesc': 'Salva il nome utente solo su questo dispositivo.',
+  'auth.rememberDevice': 'Ricordami su questo dispositivo',
+  'auth.rememberDeviceDesc': "Salva l'accesso cifrato solo qui: la prossima volta entri senza digitare la password. Usa solo un dispositivo tuo.",
+  'auth.resuming': "Sblocco dell'archivio cifrato...",
   'auth.guestCallout': 'Account temporaneo: nessun dato salvato, nome casuale e solo testo. Per rientrare con la stessa identità conserva il token.',
   'auth.createBtn': 'Crea account',
   'auth.loginBtn': 'Accedi',
@@ -400,6 +406,9 @@ const EN: Dict = {
   'auth.copyPassword': 'Copy password',
   'auth.rememberUser': 'Remember username',
   'auth.rememberUserDesc': 'Saves your username on this device only.',
+  'auth.rememberDevice': 'Remember me on this device',
+  'auth.rememberDeviceDesc': 'Saves an encrypted sign-in here only: next time you enter without typing your password. Use only a device you own.',
+  'auth.resuming': 'Unlocking your encrypted vault...',
   'auth.guestCallout': 'Temporary account: nothing is saved, random name, text only. Keep your guest token to sign back in with the same identity.',
   'auth.createBtn': 'Create account',
   'auth.loginBtn': 'Sign in',

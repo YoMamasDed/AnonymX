@@ -174,11 +174,19 @@ export function ChatView({ id }: { id: string }) {
     await attempt(() => engine().respondWipe(id, accept));
   };
 
+  const respondLevel = async (accept: boolean) => {
+    await attempt(() => engine().respondLevel(id, accept));
+  };
+  const cancelLevel = async () => {
+    await attempt(() => engine().cancelLevelRequest(id));
+  };
+
   const blocked = contact.state === 'blocked';
   const selfKind = session.value?.kind ?? 'standard';
   const callable = !blocked && contact.kind !== 'guest' && selfKind !== 'guest';
   const canCall = callable && allowed('voiceCall', contact.levelTheyGive, contact.kind, selfKind);
   const wipe = contact.pendingWipe;
+  const levelReq = contact.pendingLevel;
   const sub = blocked
     ? 'Bloccato'
     : contact.kind === 'guest'
@@ -222,6 +230,31 @@ export function ChatView({ id }: { id: string }) {
         <div class="chat-banner" role="status">
           <Icon name="clock" size={18} />
           <span>In attesa che {contactName(contact)} confermi la cancellazione della chat.</span>
+        </div>
+      ) : null}
+
+      {levelReq?.initiator === 'them' ? (
+        <div class="chat-banner chat-banner-warn" role="alert">
+          <Icon name="users" size={18} />
+          <span>
+            {contactName(contact)} chiede di portare il livello di fiducia ad <b>{LEVEL_LABEL[levelReq.level]}</b> per entrambi.
+          </span>
+          <Button size="sm" variant="primary" onClick={() => void respondLevel(true)}>
+            Accetta
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void respondLevel(false)}>
+            Rifiuta
+          </Button>
+        </div>
+      ) : levelReq?.initiator === 'me' ? (
+        <div class="chat-banner" role="status">
+          <Icon name="clock" size={18} />
+          <span>
+            In attesa che {contactName(contact)} accetti la richiesta per il livello <b>{LEVEL_LABEL[levelReq.level]}</b>.
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => void cancelLevel()}>
+            Annulla
+          </Button>
         </div>
       ) : null}
 

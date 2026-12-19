@@ -125,7 +125,7 @@ export function AboutSettings() {
           <li>Chiavi e chat restano solo su questo dispositivo, protette dalla tua password.</li>
           <li>Il server tiene le connessioni solo in memoria e non salva log né messaggi.</li>
           <li>Allegati e chiamate viaggiano cifrati direttamente tra i due dispositivi.</li>
-          <li>Ogni livello di fiducia viene applicato da chi riceve.</li>
+          <li>Per alzare il livello di fiducia serve che anche l'altro accetti la richiesta; per abbassarlo basta uno dei due.</li>
         </ul>
       </Card>
 

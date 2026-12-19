@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserError } from '../src/domain/engine';
 import { newId16 } from '../src/domain/wire';
-import { befriend, forgeSend, internals, makePeer, quiet, type Peer, type PeerOptions } from './support/peers';
+import { agreeLevel, befriend, forgeSend, internals, makePeer, quiet, type Peer, type PeerOptions } from './support/peers';
 import { FakeNet, fakeSdp } from './support/rtc';
 import { startRealServer, waitUntil, type RunningServer } from './support/server';
 
@@ -48,9 +48,7 @@ async function grant(a: Peer, b: Peer, level: Level): Promise<void> {
     await a.m.setVerified(b.m.fingerprint, true);
     await b.m.setVerified(a.m.fingerprint, true);
   }
-  await a.m.setLevel(b.m.fingerprint, level);
-  await b.m.setLevel(a.m.fingerprint, level);
-  await waitUntil(() => a.m.getContact(b.m.fingerprint)!.levelTheyGive === level && b.m.getContact(a.m.fingerprint)!.levelTheyGive === level, 'livelli noti a entrambi');
+  await agreeLevel(a, b, level);
 }
 
 const lines = async (p: Peer, withFp: string): Promise<string[]> =>
@@ -343,15 +341,22 @@ describe('chiamate vocali: livelli, politica ICE e offerte non valide', () => {
     expect(bob.m.getContact(alice.m.fingerprint)!.unread).toBe(0);
   });
 
-  it('i livelli sono per direzione: chi non ti concede le chiamate non può essere chiamato, ma può chiamare chi gliele concede', async () => {
+  it('finché la richiesta di livello non viene accettata nessuno dei due può chiamare; dopo l\'accettazione sì', async () => {
     const { alice, bob } = await pair('unknown');
     await bob.m.setLevel(alice.m.fingerprint, 'friend');
-    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.levelTheyGive === 'friend', 'Alice sa che Bob la considera Amica');
- await expect(bob.m.startCall(alice.m.fingerprint)).rejects.toThrow(/Amico/);
- await alice.m.startCall(bob.m.fingerprint);
+    await waitUntil(() => alice.m.getContact(bob.m.fingerprint)!.pendingLevel?.initiator === 'them', 'Alice riceve la richiesta');
+    await expect(bob.m.startCall(alice.m.fingerprint)).rejects.toThrow(/Amico/);
+    await expect(alice.m.startCall(bob.m.fingerprint)).rejects.toThrow(/Amico/);
+    await alice.m.respondLevel(bob.m.fingerprint, true);
+    await waitUntil(() => bob.m.getContact(alice.m.fingerprint)!.levelIGive === 'friend', 'Bob sa dell\'accettazione');
+    await alice.m.startCall(bob.m.fingerprint);
     await waitCall(bob, 'ringing', 'Bob sente squillare');
     bob.m.declineCall();
     await waitCall(alice, null, 'Alice vede il rifiuto');
+    await bob.m.startCall(alice.m.fingerprint);
+    await waitCall(alice, 'ringing', 'Alice sente squillare');
+    alice.m.declineCall();
+    await waitCall(bob, null, 'Bob vede il rifiuto');
   });
 
   it('gli ospiti non chiamano e non ricevono chiamate', async () => {
@@ -432,7 +437,7 @@ describe('chiamate vocali: livelli, politica ICE e offerte non valide', () => {
 });
 
 describe('chiamate vocali: la chat cambia mentre si parla', () => {
-  it('abbassare il livello dell\'altro chiude la chiamata in corso', async () => {
+  it('abbassare il livello chiude la chiamata in corso per entrambi', async () => {
     const { alice, bob } = await activeCall();
     await bob.m.setLevel(alice.m.fingerprint, 'unknown');
     expect(bob.m.callInfo()).toBeNull();

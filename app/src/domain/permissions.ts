@@ -9,6 +9,10 @@ export type Capability =
 
 const RANK: Record<Level, number> = { unknown: 0, friend: 1, trusted: 2 };
 
+export function levelRank(level: Level): number {
+  return RANK[level];
+}
+
 const REQUIRED: Record<Capability, Level> = {
   text: 'unknown',
   profileImages: 'friend',
