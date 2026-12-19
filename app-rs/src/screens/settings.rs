@@ -7,7 +7,7 @@ use crate::screens::language;
 use crate::screens::shell::{not_ported_card, page};
 use crate::theme::{self, Theme};
 use crate::widgets::{
-    avatar, badge, button, callout, card, connection_status, field, icon_button, segmented, text_input, InputOpts,
+    avatar, badge, button, callout, card, connection_status, field, icon_button, segmented, switch, text_input, InputOpts,
 };
 use crate::{App, SettingsSection};
 
@@ -208,21 +208,26 @@ fn privacy_content(app: &App) -> Vec<El> {
     ));
 
     if !guest {
-        out.push(card(
+        let mut lock_items = vec![switch(
+            app.autolock > 0,
+            "autolock-enabled",
             "Blocco automatico",
-            "lock",
-            vec![
-                segmented(
-                    &[("0", "Mai"), ("1", "1 min"), ("5", "5 min"), ("15", "15 min"), ("60", "1 ora")],
-                    &app.autolock.to_string(),
-                    "autolock",
-                    "Blocco automatico",
-                ),
-                p("small muted").text(
-                    "Dopo questo tempo in secondo piano l'app si blocca e richiede di nuovo la password per sbloccare l'archivio cifrato.",
-                ),
-            ],
-        ));
+            Some("Se acceso, dopo il tempo scelto in secondo piano l'app esce e richiede di nuovo la password. Se spento, la sessione resta aperta finché non esci tu."),
+        )];
+        if app.autolock > 0 {
+            lock_items.push(segmented(
+                &[("1", "1 min"), ("5", "5 min"), ("15", "15 min"), ("60", "1 ora")],
+                &app.autolock.to_string(),
+                "autolock",
+                "Dopo quanto tempo",
+            ));
+        }
+        lock_items.push(p("small muted").text(if app.autolock > 0 {
+            "Il timer parte quando l'app va in secondo piano; se torni prima del tempo scelto non serve rifare l'accesso."
+        } else {
+            "Il blocco automatico è spento: nessun logout da solo. Puoi riattivarlo quando vuoi e riprende il tempo che avevi scelto."
+        }));
+        out.push(card("Blocco automatico", "lock", lock_items));
     }
 
     out.push(card(

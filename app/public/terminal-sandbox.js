@@ -7,6 +7,15 @@
   var MAX_DIAGNOSTICS = 40;
   var executed = false;
   var loadedScripts = {};
+  var activeToken = null;
+  var inputWaiter = null;
+
+  function requestInput(kind) {
+    return new Promise(function (resolve) {
+      inputWaiter = { resolve: resolve };
+      window.parent.postMessage({ token: activeToken, inputRequest: kind }, '*');
+    });
+  }
 
   var blockedApis = [
     'fetch',
@@ -868,6 +877,11 @@
     var lines = [];
     var totalChars = 0;
     var truncated = false;
+    activeToken = payload.token;
+
+    function progress() {
+      window.parent.postMessage({ token: payload.token, progress: true, lines: lines.slice() }, '*');
+    }
 
     function push(level, text) {
       if (lines.length >= MAX_LINES || totalChars >= MAX_CHARS) {
@@ -948,23 +962,10 @@
         }
       };
       var stdinText = typeof payload.stdin === 'string' ? payload.stdin.slice(0, 4000) : '';
-      var stdinTokens = stdinText.split(/\s+/).filter(function (t) { return t.length > 0; });
-      var stdinLines = stdinText.split(/\r?\n/);
-      var tokenPos = 0;
-      var linePos = 0;
-      var cppInFn = function (kind) {
-        var raw;
-        if (kind === 'line') {
-          if (linePos >= stdinLines.length || (linePos === stdinLines.length - 1 && stdinLines[linePos] === '')) {
-            throw new Error('Input esaurito: il programma chiede altri dati con getline. Aggiungi i dati per cin e riprova.');
-          }
-          raw = stdinLines[linePos++];
-          return raw;
-        }
-        if (tokenPos >= stdinTokens.length) {
-          throw new Error('Input esaurito: il programma chiede altri valori con cin. Aggiungi i dati per cin e riprova.');
-        }
-        raw = stdinTokens[tokenPos++];
+      var cppTokens = stdinText.split(/\s+/).filter(function (t) { return t.length > 0; });
+      var cppLines = stdinText.length > 0 ? stdinText.split(/\r?\n/) : [];
+      if (cppLines.length > 1 && cppLines[cppLines.length - 1] === '') cppLines.pop();
+      var cppParse = function (raw, kind) {
         if (kind === 'int' || kind === 'char') {
           var iv = parseInt(raw, 10);
           return isNaN(iv) ? 0 : iv;
@@ -975,6 +976,33 @@
         }
         if (kind === 'bool') return raw === '1' || raw === 'true';
         return raw;
+      };
+      var cppInFn = async function (kind) {
+        if (kind === 'line') {
+          if (cppLines.length > 0) return cppLines.shift();
+          cppFlush();
+          progress();
+          var line = await requestInput('line');
+          if (line === null || line === undefined) {
+            throw new Error('Input esaurito: il programma chiede un\'altra riga con getline. Esegui di nuovo il programma e inseriscila quando te la chiede.');
+          }
+          return String(line);
+        }
+        var raw = null;
+        if (cppTokens.length > 0) raw = cppTokens.shift();
+        while (raw === null) {
+          cppFlush();
+          progress();
+          var typed = await requestInput('token');
+          if (typed === null || typed === undefined) {
+            throw new Error('Input esaurito: il programma chiede altri valori con cin. Esegui di nuovo il programma e inseriscili quando te li chiede.');
+          }
+          var parts = String(typed).split(/\s+/).filter(function (t) { return t.length > 0; });
+          if (parts.length === 0) continue;
+          raw = parts.shift();
+          for (var pi = parts.length - 1; pi >= 0; pi--) cppTokens.unshift(parts[pi]);
+        }
+        return cppParse(raw, kind);
       };
       var cppRun = runJs(compiled.js, {
         console: safeConsole,
@@ -1048,10 +1076,23 @@
   }
 
   window.addEventListener('message', function (ev) {
-    if (executed) return;
     if (ev.source !== window.parent) return;
     var data = ev.data;
     if (!data || typeof data !== 'object') return;
+    if (executed) {
+      if (inputWaiter && data.token === activeToken) {
+        if (data.inputCancel === true) {
+          var cancelled = inputWaiter;
+          inputWaiter = null;
+          cancelled.resolve(null);
+        } else if (typeof data.inputValue === 'string') {
+          var answered = inputWaiter;
+          inputWaiter = null;
+          answered.resolve(data.inputValue);
+        }
+      }
+      return;
+    }
     var token = data.token;
     var code = data.code;
     var lang = typeof data.lang === 'string' ? data.lang : 'js';

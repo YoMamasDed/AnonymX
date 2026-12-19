@@ -7,6 +7,7 @@ import {
   engine,
   ownSettings,
   session,
+  setAutoLockEnabled,
   setAutoLockMinutes,
   setCurtainMode,
   type CurtainMode,
@@ -97,20 +98,29 @@ export function PrivacySettings() {
             <Icon name="lock" size={16} /> Blocco automatico
           </div>
           <div class="stack">
-            <Segmented<number>
+            <Switch
+              checked={autoLockMinutes.value > 0}
+              onChange={setAutoLockEnabled}
               label="Blocco automatico"
-              value={autoLockMinutes.value}
-              onChange={setAutoLockMinutes}
-              options={[
-                { value: 0, label: 'Mai' },
-                { value: 1, label: '1 min' },
-                { value: 5, label: '5 min' },
-                { value: 15, label: '15 min' },
-                { value: 60, label: '1 ora' },
-              ]}
+              description="Se acceso, dopo il tempo scelto in secondo piano l'app esce e richiede di nuovo la password. Se spento, la sessione resta aperta finché non esci tu."
             />
+            {autoLockMinutes.value > 0 ? (
+              <Segmented<number>
+                label="Dopo quanto tempo"
+                value={autoLockMinutes.value}
+                onChange={setAutoLockMinutes}
+                options={[
+                  { value: 1, label: '1 min' },
+                  { value: 5, label: '5 min' },
+                  { value: 15, label: '15 min' },
+                  { value: 60, label: '1 ora' },
+                ]}
+              />
+            ) : null}
             <p class="small muted">
-              Dopo questo tempo in secondo piano l'app si blocca e richiede di nuovo la password.
+              {autoLockMinutes.value > 0
+                ? 'Il timer parte quando l’app va in secondo piano; se torni prima del tempo scelto non serve rifare l’accesso.'
+                : 'Il blocco automatico è spento: nessun logout da solo. Puoi riattivarlo quando vuoi e riprende il tempo che avevi scelto.'}
             </p>
           </div>
         </Card>

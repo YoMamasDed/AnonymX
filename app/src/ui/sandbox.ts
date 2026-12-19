@@ -99,9 +99,16 @@ export function sandboxHeadline(res: SandboxResult, lang: string): string {
   return res.ok ? 'Risultato sandbox' : 'Errore sandbox';
 }
 
-export function runClosedCodeSandbox(code: string, lang: string, stdin = ''): Promise<SandboxResult> {
+export type SandboxInputKind = 'token' | 'line';
+
+export interface SandboxRunOptions {
+  onInput?: (kind: SandboxInputKind) => Promise<string | null>;
+  onProgress?: (lines: SandboxLine[]) => void;
+}
+
+export function runClosedCodeSandbox(code: string, lang: string, stdin = '', options: SandboxRunOptions = {}): Promise<SandboxResult> {
   if (closedSandboxLang(lang) === null && isShellLanguage(lang)) return Promise.resolve(runClosedShellSandbox(code));
-  return runClosedJsSandbox(code, 2000, lang, stdin);
+  return runClosedJsSandbox(code, 2000, lang, stdin, options);
 }
 
 function randomToken(): string {
@@ -110,7 +117,17 @@ function randomToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', stdin = ''): Promise<SandboxResult> {
+function readLines(raw: unknown): SandboxLine[] {
+  const rawLines = Array.isArray(raw) ? raw : [];
+  return rawLines.slice(0, 200).map((entry) => {
+    const rec = entry as Record<string, unknown>;
+    const lvl = rec?.level;
+    const level: SandboxLine['level'] = lvl === 'info' || lvl === 'warn' || lvl === 'error' ? lvl : 'log';
+    return { level, text: typeof rec?.text === 'string' ? rec.text.slice(0, 1024) : '' };
+  });
+}
+
+export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', stdin = '', options: SandboxRunOptions = {}): Promise<SandboxResult> {
   const started = performance.now();
   const kind: ClosedSandboxLang = closedSandboxLang(lang) ?? 'js';
   const limit = kind === 'ts' || kind === 'cpp' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
@@ -131,10 +148,12 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
 
     let settled = false;
     let sent = false;
+    let timer: number | null = null;
 
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
       iframe.remove();
     };
 
@@ -143,6 +162,26 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
       settled = true;
       cleanup();
       resolve({ ...res, durationMs: Math.max(1, Math.round(performance.now() - started)) });
+    };
+
+    const armTimer = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        finish({
+          ok: false,
+          lines: [],
+          result: null,
+          error: `Esecuzione interrotta dopo ${limit}ms (loop infinito o tempo scaduto).`,
+          timedOut: true,
+        });
+      }, limit);
+    };
+
+    const reply = (value: string | null) => {
+      if (settled) return;
+      if (value === null) iframe.contentWindow?.postMessage({ token, inputCancel: true }, '*');
+      else iframe.contentWindow?.postMessage({ token, inputValue: String(value).slice(0, 4000) }, '*');
+      armTimer();
     };
 
     const onMessage = (ev: MessageEvent) => {
@@ -164,18 +203,43 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
           },
           '*',
         );
+        armTimer();
         return;
       }
 
       if (data.token !== token) return;
-      const rawLines = Array.isArray(data.lines) ? data.lines : [];
-      const lines: SandboxLine[] = rawLines.slice(0, 200).map((entry) => {
-        const rec = entry as Record<string, unknown>;
-        const lvl = rec?.level;
-        const level: SandboxLine['level'] =
-          lvl === 'info' || lvl === 'warn' || lvl === 'error' ? lvl : 'log';
-        return { level, text: typeof rec?.text === 'string' ? rec.text.slice(0, 1024) : '' };
-      });
+
+      if (data.progress === true && data.ok === undefined) {
+        try {
+          options.onProgress?.(readLines(data.lines));
+        } catch {
+        }
+        return;
+      }
+
+      if (typeof data.inputRequest === 'string') {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (!options.onInput) {
+          reply(null);
+          return;
+        }
+        let answer: Promise<string | null>;
+        try {
+          answer = Promise.resolve(options.onInput(data.inputRequest === 'line' ? 'line' : 'token'));
+        } catch {
+          answer = Promise.resolve(null);
+        }
+        void answer.then(
+          (value) => reply(typeof value === 'string' ? value : null),
+          () => reply(null),
+        );
+        return;
+      }
+
+      const lines = readLines(data.lines);
       const phase = data.phase === 'compile' || data.phase === 'run' ? data.phase : undefined;
       finish({
         ok: data.ok === true,
@@ -186,18 +250,9 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
       });
     };
 
-    const timer = window.setTimeout(() => {
-      finish({
-        ok: false,
-        lines: [],
-        result: null,
-        error: `Esecuzione interrotta dopo ${limit}ms (loop infinito o tempo scaduto).`,
-        timedOut: true,
-      });
-    }, limit);
-
     window.addEventListener('message', onMessage);
     document.body.appendChild(iframe);
+    armTimer();
   });
 }
 

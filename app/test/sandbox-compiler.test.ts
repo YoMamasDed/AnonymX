@@ -13,6 +13,8 @@ interface WireMessage {
   token?: string;
   ok?: boolean;
   phase?: string;
+  progress?: boolean;
+  inputRequest?: string;
   lines?: Array<{ level: string; text: string }>;
   result?: string | null;
   error?: string | null;
@@ -35,10 +37,13 @@ function runSandbox(
   code: string,
   waitMs = 40000,
   stdin = '',
-): Promise<{ msg: WireMessage; loaded: string[] }> {
+  inputs: string[] = [],
+): Promise<{ msg: WireMessage; loaded: string[]; asked: string[] }> {
   const token = 'a'.repeat(32);
+  const pendingInputs = [...inputs];
   return new Promise((resolve, reject) => {
     const loaded: string[] = [];
+    const asked: string[] = [];
     const listeners: Record<string, Array<(ev: unknown) => void>> = {};
     const timer = setTimeout(() => reject(new Error(`timeout: nessuna risposta dalla sandbox (${lang})`)), waitMs);
 
@@ -54,8 +59,22 @@ function runSandbox(
     sandbox.parent = {
       postMessage: (msg: WireMessage) => {
         if (!msg || typeof msg !== 'object' || msg.token !== token) return;
+        if (msg.progress === true && msg.ok === undefined) return;
+        if (typeof msg.inputRequest === 'string') {
+          asked.push(msg.inputRequest);
+          const next = pendingInputs.length > 0 ? pendingInputs.shift()! : null;
+          queueMicrotask(() => {
+            for (const fn of listeners.message ?? []) {
+              fn({
+                source: sandbox.parent,
+                data: next === null ? { token, inputCancel: true } : { token, inputValue: next },
+              });
+            }
+          });
+          return;
+        }
         clearTimeout(timer);
-        resolve({ msg, loaded });
+        resolve({ msg, loaded, asked });
       },
     };
     const loadIntoContext = (src: string) => {
@@ -225,16 +244,36 @@ describe('compilatore isolato nella sandbox', () => {
     expect(textOf(unsupported.msg)).toContain("'switch' non è supportato nella sandbox C++");
   });
 
-  it('chiede i dati per cin quando l’input finisce e blocca le chiamate di sistema', async () => {
+  it('chiede i dati interattivamente quando cin non ne ha, e li accetta anche dal campo o in blocco', async () => {
     const needsInput = 'int main() { int a; cin >> a; cout << a << endl; return 0; }';
     const missing = await runSandbox('cpp', needsInput);
     expect(missing.msg.ok).toBe(false);
     expect(missing.msg.phase).toBe('run');
+    expect(missing.asked).toEqual(['token']);
     expect(missing.msg.error).toContain('Input esaurito');
-    expect(missing.msg.error).toContain('dati per cin');
+    expect(missing.msg.error).toContain('Esegui di nuovo');
+
     const given = await runSandbox('cpp', needsInput, 40000, '7');
     expect(given.msg.ok).toBe(true);
+    expect(given.asked).toEqual([]);
     expect(textOf(given.msg)).toContain('7');
+
+    const twice = 'int main() { string a, b; cin >> a; cin >> b; cout << a << "-" << b << endl; return 0; }';
+    const both = await runSandbox('cpp', twice, 40000, '', ['uno', 'due']);
+    expect(both.msg.ok).toBe(true);
+    expect(both.asked).toEqual(['token', 'token']);
+    expect(textOf(both.msg)).toContain('uno-due');
+
+    const batch = await runSandbox('cpp', twice, 40000, '', ['uno due']);
+    expect(batch.msg.ok).toBe(true);
+    expect(batch.asked).toEqual(['token']);
+    expect(textOf(batch.msg)).toContain('uno-due');
+
+    const getline = 'int main() { string s; getline(cin, s); cout << "[" << s << "]" << endl; return 0; }';
+    const line = await runSandbox('cpp', getline, 40000, '', ['ciao mondo']);
+    expect(line.msg.ok).toBe(true);
+    expect(line.asked).toEqual(['line']);
+    expect(textOf(line.msg)).toContain('[ciao mondo]');
 
     const sys = await runSandbox('cpp', 'int main() { system("echo ciao"); return 0; }');
     expect(sys.msg.ok).toBe(false);

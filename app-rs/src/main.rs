@@ -1,4 +1,4 @@
-mod dom;
+﻿mod dom;
 mod i18n;
 mod i18n_data;
 mod icons;
@@ -215,6 +215,7 @@ pub struct App {
     pub curtain_mode: CurtainMode,
     pub curtain_visible: bool,
     pub autolock: u32,
+    pub autolock_last: u32,
     pub server: String,
     pub remembered_user: String,
 
@@ -589,11 +590,32 @@ fn handle_action(action: &str, value: &str) {
                 }
             }
         }),
+        "autolock-enabled" => mutate(|app| {
+            if app.autolock > 0 {
+                app.autolock_last = app.autolock;
+                store::set("ax.autolock.last", &app.autolock_last.to_string());
+                app.autolock = 0;
+                store::set("ax.autolock", "0");
+            } else {
+                let next = if app.autolock_last > 0 { app.autolock_last } else { 5 };
+                app.autolock = next;
+                store::set("ax.autolock", &next.to_string());
+            }
+        }),
         "autolock" => mutate(move |app| {
             if let Ok(n) = v.parse::<u32>() {
-                if [0, 1, 5, 15, 60].contains(&n) {
+                if [1, 5, 15, 60].contains(&n) {
                     app.autolock = n;
+                    app.autolock_last = n;
                     store::set("ax.autolock", &n.to_string());
+                    store::set("ax.autolock.last", &n.to_string());
+                } else if n == 0 {
+                    if app.autolock > 0 {
+                        app.autolock_last = app.autolock;
+                        store::set("ax.autolock.last", &app.autolock_last.to_string());
+                    }
+                    app.autolock = 0;
+                    store::set("ax.autolock", "0");
                 }
             }
         }),
@@ -776,6 +798,10 @@ impl App {
         let server = store::get("ax.server").unwrap_or_else(default_server_url);
         let curtain_mode = store::get("ax.curtain").as_deref().and_then(CurtainMode::parse).unwrap_or(CurtainMode::Hidden);
         let autolock = store::get("ax.autolock").and_then(|s| s.parse::<u32>().ok()).filter(|n| *n <= 240).unwrap_or(5);
+        let autolock_last = store::get("ax.autolock.last")
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|n| *n > 0 && *n <= 240)
+            .unwrap_or(if autolock > 0 { autolock } else { 5 });
         let the_theme = theme::load_theme();
         let remembered_user = store::get("ax.user").unwrap_or_default();
         let hash = win().location().hash().unwrap_or_default();
@@ -786,6 +812,7 @@ impl App {
             curtain_mode,
             curtain_visible: false,
             autolock,
+            autolock_last,
             server: server.clone(),
             remembered_user: remembered_user.clone(),
             picker_open: false,

@@ -11,12 +11,10 @@ import {
   isRunnableLanguage,
   isTsLanguage,
   parseMessageSegments,
-  runClosedCodeSandbox,
-  sandboxHeadline,
-  type SandboxResult,
 } from '../sandbox';
+import { SandboxOutput, useSandboxRun } from '../sandbox-view';
 import { notify } from '../state';
-import { CppStdinField, HighlightedCode, needsCppStdin } from './CodeViewer';
+import { HighlightedCode } from './CodeViewer';
 
 export interface CodeFileDraft {
   name: string;
@@ -43,21 +41,12 @@ function busyLabel(lang: string): string {
 }
 
 export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
-  const [running, setRunning] = useState(false);
-  const [output, setOutput] = useState<SandboxResult | null>(null);
-  const [stdin, setStdin] = useState('');
+  const sb = useSandboxRun();
   const runnable = isRunnableLanguage(lang);
-  const asksStdin = needsCppStdin(code, lang);
 
   const run = async (e: Event) => {
     e.stopPropagation();
-    if (running) return;
-    setRunning(true);
-    try {
-      setOutput(await runClosedCodeSandbox(code, lang, stdin));
-    } finally {
-      setRunning(false);
-    }
+    await sb.run(code, lang);
   };
 
   return (
@@ -80,8 +69,8 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
             <Icon name="copy" size={13} /> Copia
           </button>
           {runnable ? (
-            <button type="button" class="term-btn term-btn-run" disabled={running} onClick={(e) => void run(e)}>
-              <Icon name="play" size={13} /> {running ? busyLabel(lang) : runLabel(lang)}
+            <button type="button" class="term-btn term-btn-run" disabled={sb.running} onClick={(e) => void run(e)}>
+              <Icon name="play" size={13} /> {sb.running ? busyLabel(lang) : runLabel(lang)}
             </button>
           ) : null}
         </span>
@@ -89,39 +78,18 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
 
       <pre class="term-code"><code><HighlightedCode code={code} lang={lang} /></code></pre>
 
-      {asksStdin ? <CppStdinField value={stdin} onInput={setStdin} /> : null}
-
-      {output ? (
-        <div class="term-out">
-          <div class="term-out-head">
-            <span>
-              {sandboxHeadline(output, lang)} · {output.durationMs}ms · nessuna rete / nessun accesso al dispositivo
-            </span>
-            <button
-              type="button"
-              class="term-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOutput(null);
-              }}
-            >
-              Chiudi
-            </button>
-          </div>
-          <div class="term-out-body">
-            {output.lines.map((l, idx) => (
-              <div key={idx} class={`term-line term-line-${l.level}`}>
-                {l.text}
-              </div>
-            ))}
-            {output.result !== null ? <div class="term-line term-line-res">← {output.result}</div> : null}
-            {output.error ? <div class="term-line term-line-error">{output.error}</div> : null}
-            {output.lines.length === 0 && output.result === null && !output.error ? (
-              <div class="term-line muted">(nessun output)</div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      <SandboxOutput
+        result={sb.output}
+        live={sb.live}
+        running={sb.running}
+        lang={lang}
+        prompt={sb.prompt}
+        promptValue={sb.promptValue}
+        onPromptInput={sb.setPromptValue}
+        onPromptSubmit={sb.submitPrompt}
+        onPromptCancel={sb.cancelPrompt}
+        onClose={sb.dismiss}
+      />
     </div>
   );
 }
@@ -170,9 +138,7 @@ export function CodeShareModal({
   const [mode, setMode] = useState<'message' | 'file'>('message');
   const [fileName, setFileName] = useState('main.js');
   const [fileTouched, setFileTouched] = useState(false);
-  const [preview, setPreview] = useState<SandboxResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [stdin, setStdin] = useState('');
+  const sb = useSandboxRun();
 
   const canFile = Boolean(onSendFile) && canFiles;
   const fileMode = mode === 'file' && canFile;
@@ -180,18 +146,13 @@ export function CodeShareModal({
 
   const changeLang = (value: string) => {
     setLang(value);
-    setPreview(null);
+    sb.reset();
     if (!fileTouched) setFileName(fileNameFor(value));
   };
 
   const testRun = async () => {
-    if (!code.trim() || running) return;
-    setRunning(true);
-    try {
-      setPreview(await runClosedCodeSandbox(code, lang, stdin));
-    } finally {
-      setRunning(false);
-    }
+    if (!code.trim() || sb.running) return;
+    await sb.run(code, lang);
   };
 
   const submit = () => {
@@ -301,34 +262,27 @@ export function CodeShareModal({
           />
         </div>
 
-        {!fileMode && needsCppStdin(code, lang) ? <CppStdinField value={stdin} onInput={setStdin} /> : null}
 
-        {preview ? (
-          <div class="term-out">
-            <div class="term-out-head">
-              <span>
-                {sandboxHeadline(preview, lang)} · {preview.durationMs}ms · nessuna rete / nessun accesso al dispositivo
-              </span>
-            </div>
-            <div class="term-out-body">
-              {preview.lines.map((l, idx) => (
-                <div key={idx} class={`term-line term-line-${l.level}`}>
-                  {l.text}
-                </div>
-              ))}
-              {preview.result !== null ? <div class="term-line term-line-res">← {preview.result}</div> : null}
-              {preview.error ? <div class="term-line term-line-error">{preview.error}</div> : null}
-            </div>
-          </div>
-        ) : null}
+        <SandboxOutput
+          result={sb.output}
+          live={sb.live}
+          running={sb.running}
+          lang={lang}
+          prompt={sb.prompt}
+          promptValue={sb.promptValue}
+          onPromptInput={sb.setPromptValue}
+          onPromptSubmit={sb.submitPrompt}
+          onPromptCancel={sb.cancelPrompt}
+          onClose={sb.dismiss}
+        />
 
         <div class="dialog-actions">
           <Button variant="ghost" onClick={onClose}>
             Annulla
           </Button>
           {!fileMode && isRunnableLanguage(lang) ? (
-            <Button variant="secondary" icon="play" disabled={!code.trim() || running} onClick={() => void testRun()}>
-              {running ? busyLabel(lang) : 'Prova nella sandbox'}
+            <Button variant="secondary" icon="play" disabled={!code.trim() || sb.running} onClick={() => void testRun()}>
+              {sb.running ? busyLabel(lang) : 'Prova nella sandbox'}
             </Button>
           ) : null}
           <Button variant="primary" icon={fileMode ? 'file' : 'send'} disabled={!code.trim()} onClick={submit}>

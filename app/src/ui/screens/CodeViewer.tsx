@@ -5,7 +5,8 @@ import { languageForFile, languageLabel } from '../code-languages';
 import { Badge, Spinner, copyText } from '../components';
 import { formatBytes } from '../format';
 import { Icon } from '../icons';
-import { isCppLanguage, isRunnableLanguage, runClosedCodeSandbox, sandboxHeadline, type SandboxResult } from '../sandbox';
+import { isRunnableLanguage } from '../sandbox';
+import { SandboxOutput, useSandboxRun } from '../sandbox-view';
 import { notify } from '../state';
 import { buildFileTree, type TreeNode } from '../zip';
 
@@ -32,30 +33,6 @@ export function HighlightedCode({ code, lang }: { code: string; lang: string }) 
         ),
       )}
     </>
-  );
-}
-
-export function needsCppStdin(code: string, lang: string): boolean {
-  return isCppLanguage(lang) && /\bcin\b/.test(code);
-}
-
-export function CppStdinField({ value, onInput }: { value: string; onInput: (value: string) => void }) {
-  return (
-    <label class="term-stdin">
-      <span class="term-stdin-label">Dati per cin</span>
-      <input
-        class="term-stdin-input"
-        type="text"
-        value={value}
-        maxLength={4000}
-        placeholder="Valori separati da spazio, nell'ordine in cui li chiede il programma"
-        spellcheck={false}
-        autocapitalize="off"
-        autocomplete="off"
-        autocorrect="off"
-        onInput={(e) => onInput((e.target as HTMLInputElement).value)}
-      />
-    </label>
   );
 }
 
@@ -121,9 +98,7 @@ export function CodeViewer({
   );
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [file, setFile] = useState<{ loading: boolean; text: string | null; failed: boolean }>({ loading: true, text: null, failed: false });
-  const [output, setOutput] = useState<SandboxResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [stdin, setStdin] = useState('');
+  const sb = useSandboxRun();
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -141,7 +116,7 @@ export function CodeViewer({
   useEffect(() => {
     let cancelled = false;
     const target = entries.find((e) => e.path === activePath) ?? null;
-    setOutput(null);
+    sb.reset();
     if (!target || target.binary) {
       setFile({ loading: false, text: null, failed: false });
       return;
@@ -197,15 +172,9 @@ export function CodeViewer({
   }, []);
 
   const run = async () => {
-    if (text === null || running || !runnable) return;
-    setRunning(true);
-    try {
-      setOutput(await runClosedCodeSandbox(text, lang, stdin));
-    } finally {
-      setRunning(false);
-    }
+    if (text === null || sb.running || !runnable) return;
+    await sb.run(text, lang);
   };
-  const asksStdin = text !== null && needsCppStdin(text, lang);
 
   const toggleDir = (path: string) => {
     setCollapsed((prev) => {
@@ -232,8 +201,8 @@ export function CodeViewer({
         <Badge tone="ok">Solo lettura</Badge>
         <div class="code-actions">
           {runnable ? (
-            <button type="button" class="term-btn term-btn-run" disabled={running} onClick={() => void run()}>
-              <Icon name="play" size={13} /> {running ? 'Esecuzione…' : 'Esegui'}
+            <button type="button" class="term-btn term-btn-run" disabled={sb.running} onClick={() => void run()}>
+              <Icon name="play" size={13} /> {sb.running ? 'Esecuzione…' : 'Esegui'}
             </button>
           ) : null}
           {text !== null ? (
@@ -278,8 +247,6 @@ export function CodeViewer({
             ) : null}
           </div>
 
-          {asksStdin ? <CppStdinField value={stdin} onInput={setStdin} /> : null}
-
           {file.loading ? (
             <div class="code-state" role="status">
               <Spinner />
@@ -312,28 +279,19 @@ export function CodeViewer({
         </section>
       </div>
 
-      {output ? (
-        <div class="term-out code-out" role="status">
-          <div class="term-out-head">
-            <span>
-              {sandboxHeadline(output, lang)} · {output.durationMs}ms · nessuna rete, nessun accesso al dispositivo
-            </span>
-            <button type="button" class="term-btn" onClick={() => setOutput(null)}>
-              Chiudi
-            </button>
-          </div>
-          <div class="term-out-body">
-            {output.lines.map((l, idx) => (
-              <div key={idx} class={`term-line term-line-${l.level}`}>
-                {l.text}
-              </div>
-            ))}
-            {output.result !== null ? <div class="term-line term-line-res">← {output.result}</div> : null}
-            {output.error ? <div class="term-line term-line-error">{output.error}</div> : null}
-            {output.lines.length === 0 && output.result === null && !output.error ? <div class="term-line muted">(nessun output)</div> : null}
-          </div>
-        </div>
-      ) : null}
+      <SandboxOutput
+        result={sb.output}
+        live={sb.live}
+        running={sb.running}
+        lang={lang}
+        prompt={sb.prompt}
+        promptValue={sb.promptValue}
+        onPromptInput={sb.setPromptValue}
+        onPromptSubmit={sb.submitPrompt}
+        onPromptCancel={sb.cancelPrompt}
+        onClose={sb.dismiss}
+        className="code-out"
+      />
     </div>
   );
 }

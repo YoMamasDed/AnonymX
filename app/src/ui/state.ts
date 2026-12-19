@@ -94,11 +94,38 @@ export function setCurtainMode(mode: CurtainMode): void {
 }
 export const curtainVisible = signal(false);
 
-const storedLock = Number(store.get('ax.autolock') ?? '5');
-export const autoLockMinutes = signal(Number.isFinite(storedLock) && storedLock >= 0 && storedLock <= 240 ? storedLock : 5);
+const DEFAULT_AUTO_LOCK = 5;
+const validAutoLock = (minutes: number): boolean => Number.isFinite(minutes) && minutes >= 0 && minutes <= 240;
+const storedLock = Number(store.get('ax.autolock') ?? String(DEFAULT_AUTO_LOCK));
+export const autoLockMinutes = signal(validAutoLock(storedLock) ? storedLock : DEFAULT_AUTO_LOCK);
+const storedLastLock = Number(store.get('ax.autolock.last') ?? '');
+export const lastAutoLockMinutes = signal(
+  validAutoLock(storedLastLock) && storedLastLock > 0
+    ? storedLastLock
+    : autoLockMinutes.value > 0
+      ? autoLockMinutes.value
+      : DEFAULT_AUTO_LOCK,
+);
 export function setAutoLockMinutes(minutes: number): void {
-  autoLockMinutes.value = minutes;
-  store.set('ax.autolock', String(minutes));
+  const next = validAutoLock(minutes) ? Math.round(minutes) : DEFAULT_AUTO_LOCK;
+  autoLockMinutes.value = next;
+  store.set('ax.autolock', String(next));
+  if (next > 0) {
+    lastAutoLockMinutes.value = next;
+    store.set('ax.autolock.last', String(next));
+  }
+}
+export function setAutoLockEnabled(enabled: boolean): void {
+  if (!enabled) {
+    if (autoLockMinutes.value > 0) {
+      lastAutoLockMinutes.value = autoLockMinutes.value;
+      store.set('ax.autolock.last', String(autoLockMinutes.value));
+    }
+    setAutoLockMinutes(0);
+    return;
+  }
+  if (autoLockMinutes.value > 0) return;
+  setAutoLockMinutes(lastAutoLockMinutes.value > 0 ? lastAutoLockMinutes.value : DEFAULT_AUTO_LOCK);
 }
 
 export const serverUrl = signal(store.get('ax.server') ?? defaultServerUrl());
