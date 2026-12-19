@@ -353,6 +353,7 @@ describe('ripristino della sessione', () => {
     const { alice, bob } = await pair();
     await alice.m.sendText(bob.m.fingerprint, 'prima');
     await waitUntil(async () => (await textsIn(bob, alice.m.fingerprint)).length === 1, 'prima');
+    await quiet(80);
 
     await alice.m.resyncContact(bob.m.fingerprint);
     await waitUntil(() => alice.m.listOutgoing().length === 0, 'richiesta di ripristino evasa', 12_000);
@@ -360,6 +361,7 @@ describe('ripristino della sessione', () => {
       await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code vuote', 12_000);
     } catch (err) {
       console.error('DEBUG_OUTBOX alice=' + JSON.stringify(outboxDump(alice)) + ' bob=' + JSON.stringify(outboxDump(bob)));
+      console.error('DEBUG_SERVER ' + JSON.stringify(server.lines.slice(-40)));
       throw err;
     }
 

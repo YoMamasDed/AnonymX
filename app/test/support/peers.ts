@@ -168,6 +168,7 @@ export function internals(m: Messenger) {
     pendingAcks: Map<string, Set<string>>;
     pendingRcpts: Map<string, Set<string>>;
     seenCache: Map<string, string[]>;
+    decryptFailures: Map<string, number>;
   };
 }
 
@@ -178,6 +179,7 @@ export function outboxDump(peer: Peer): unknown {
     pendingAcks: [...m.pendingAcks.entries()].map(([k, v]) => [k.slice(0, 6), v.size]),
     pendingRcpts: [...m.pendingRcpts.entries()].map(([k, v]) => [k.slice(0, 6), v.size]),
     seen: [...m.seenCache.entries()].map(([k, v]) => [k.slice(0, 6), v.slice(-4)]),
+    decryptFailures: [...m.decryptFailures.entries()],
   };
 }
 
