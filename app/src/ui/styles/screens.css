@@ -788,25 +788,27 @@ button.list-item:hover:not(:disabled) {
 }
 .frame-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
-  gap: 8px;
-  max-height: 44vh;
+  grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  gap: 10px;
+  max-height: 48vh;
   overflow-y: auto;
-  padding: 4px;
+  padding: 6px;
 }
 .frame-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 8px 4px 6px;
-  border-radius: var(--radius-sm);
+  gap: 5px;
+  padding: 10px 4px 7px;
+  border-radius: calc(var(--radius-sm) + 2px);
   border: 2px solid var(--border);
   background: var(--surface);
   color: inherit;
+  transition: border-color 0.15s, transform 0.15s;
 }
 .frame-tile:hover {
   border-color: var(--muted);
+  transform: translateY(-1px);
 }
 .frame-tile.is-active {
   border-color: var(--accent);
@@ -815,17 +817,18 @@ button.list-item:hover:not(:disabled) {
 .frame-tile-art {
   position: relative;
   display: block;
-  width: 54px;
-  height: 54px;
+  width: 70px;
+  height: 70px;
+  overflow: visible;
 }
 .frame-tile-face {
   position: absolute;
-  inset: 14%;
+  inset: 18%;
   border-radius: 50%;
-  background: var(--surface-3);
+  background: radial-gradient(circle at 35% 30%, var(--surface-3), var(--surface-2));
 }
 .frame-tile-name {
-  font-size: 0.65rem;
+  font-size: 0.68rem;
   line-height: 1.15;
   color: var(--muted);
   text-align: center;

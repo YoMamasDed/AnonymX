@@ -50,7 +50,7 @@ export function FramePicker({
     >
       <div class="frame-picker">
         <div class="frame-picker-top">
-          <Avatar id={avatarId} size={96} src={pfp} frame={selected || null} />
+          <Avatar id={avatarId} size={104} src={pfp} frame={selected || null} />
           <div class="frame-picker-info">
             <div class="frame-picker-name">{def ? def.name : 'Nessuna cornice'}</div>
             <p class="small muted">
