@@ -120,7 +120,7 @@ export interface OutboxItem {
   attempts: number;
   nextAt: number;
   lastSentAt?: number;
-  type: 'msg' | 'ctrl' | 'req';
+  type: 'msg' | 'ctrl' | 'sig' | 'req';
   ref?: string | number;
 }
 

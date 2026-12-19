@@ -1,7 +1,8 @@
 import preact from '@preact/preset-vite';
 import { build as esbuild } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -37,6 +38,67 @@ function injectCsp(): Plugin {
   };
 }
 
+const require = createRequire(import.meta.url);
+const tsLibDir = (): string => path.dirname(require.resolve('typescript'));
+const TS_DIR = 'ts';
+const TS_COMPILER_FILE = 'typescript.js';
+const TS_LIBS_FILE = 'ts-libs.js';
+
+let tsLibsSource: Promise<string> | null = null;
+
+function tsLibsBundle(): Promise<string> {
+  tsLibsSource ??= (async () => {
+    const dir = tsLibDir();
+    const names = (await readdir(dir, { withFileTypes: true }))
+      .filter((e) => e.isFile() && /^lib(\..+)?\.d\.ts$/.test(e.name))
+      .map((e) => e.name)
+      .sort();
+    const libs: Record<string, string> = {};
+    for (const name of names) libs[name] = await readFile(path.join(dir, name), 'utf8');
+    return `window.__ANONYMX_TS_LIBS__ = ${JSON.stringify(libs)};\n`;
+  })();
+  return tsLibsSource;
+}
+
+async function emitTypeScriptAssets(outDir: string): Promise<void> {
+  const target = path.join(outDir, TS_DIR);
+  await mkdir(target, { recursive: true });
+  await copyFile(path.join(tsLibDir(), TS_COMPILER_FILE), path.join(target, TS_COMPILER_FILE));
+  await writeFile(path.join(target, TS_LIBS_FILE), await tsLibsBundle(), 'utf8');
+}
+
+function typescriptSandbox(): Plugin {
+  return {
+    name: 'anonymx-ts-sandbox',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? '').split('?')[0] ?? '';
+        const file = url.startsWith(`/${TS_DIR}/`) ? path.basename(url) : '';
+        if ((req.method !== 'GET' && req.method !== 'HEAD') || (file !== TS_COMPILER_FILE && file !== TS_LIBS_FILE)) {
+          next();
+          return;
+        }
+        void (async () => {
+          try {
+            const body =
+              file === TS_LIBS_FILE
+                ? await tsLibsBundle()
+                : await readFile(path.join(tsLibDir(), TS_COMPILER_FILE), 'utf8');
+            res.statusCode = 200;
+            res.setHeader('content-type', 'text/javascript; charset=utf-8');
+            res.setHeader('cache-control', 'no-cache');
+            res.end(req.method === 'HEAD' ? undefined : body);
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader('content-type', 'text/plain; charset=utf-8');
+            res.end(String(err));
+          }
+        })();
+      });
+    },
+  };
+}
+
 async function listFiles(dir: string, base = dir): Promise<string[]> {
   const out: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -56,6 +118,7 @@ function serviceWorker(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
+      await emitTypeScriptAssets(outDir);
       await esbuild({
         entryPoints: [fileURLToPath(new URL('./src/plugins/worker/worker.ts', import.meta.url))],
         outfile: path.join(outDir, PLUGIN_WORKER_FILE),
@@ -68,7 +131,7 @@ function serviceWorker(): Plugin {
       });
       const entries: Array<[string, string]> = [];
       for (const file of await listFiles(outDir)) {
-        if (file === 'sw.js' || file.endsWith('.map')) continue;
+        if (file === 'sw.js' || file.endsWith('.map') || file.startsWith(`${TS_DIR}/`)) continue;
         const hash = createHash('sha256').update(await readFile(path.join(outDir, file))).digest('hex').slice(0, 16);
         entries.push([file, hash]);
       }
@@ -89,7 +152,7 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [stubMsrcrypto(), preact(), injectCsp(), serviceWorker()],
+  plugins: [stubMsrcrypto(), preact(), injectCsp(), typescriptSandbox(), serviceWorker()],
   base: './',
   build: {
     target: 'es2022',

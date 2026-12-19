@@ -5,7 +5,7 @@ import { languageForFile, languageLabel } from '../code-languages';
 import { Badge, Spinner, copyText } from '../components';
 import { formatBytes } from '../format';
 import { Icon } from '../icons';
-import { isJsLanguage, isRunnableLanguage, runClosedJsSandbox, runClosedShellSandbox, type SandboxResult } from '../sandbox';
+import { isRunnableLanguage, runClosedCodeSandbox, sandboxHeadline, type SandboxResult } from '../sandbox';
 import { notify } from '../state';
 import { buildFileTree, type TreeNode } from '../zip';
 
@@ -175,8 +175,7 @@ export function CodeViewer({
     if (text === null || running || !runnable) return;
     setRunning(true);
     try {
-      const res = isJsLanguage(lang) ? await runClosedJsSandbox(text, 2000) : runClosedShellSandbox(text);
-      setOutput(res);
+      setOutput(await runClosedCodeSandbox(text, lang));
     } finally {
       setRunning(false);
     }
@@ -289,7 +288,7 @@ export function CodeViewer({
         <div class="term-out code-out" role="status">
           <div class="term-out-head">
             <span>
-              {output.ok ? 'Risultato sandbox' : 'Errore sandbox'} · {output.durationMs}ms · nessuna rete, nessun accesso al dispositivo
+              {sandboxHeadline(output, lang)} · {output.durationMs}ms · nessuna rete, nessun accesso al dispositivo
             </span>
             <button type="button" class="term-btn" onClick={() => setOutput(null)}>
               Chiudi

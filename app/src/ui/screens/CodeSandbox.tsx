@@ -6,11 +6,12 @@ import { Badge, Button, copyText } from '../components';
 import { Icon } from '../icons';
 import {
   formatCodeFence,
-  isJsLanguage,
+  isJsonLanguage,
   isRunnableLanguage,
+  isTsLanguage,
   parseMessageSegments,
-  runClosedJsSandbox,
-  runClosedShellSandbox,
+  runClosedCodeSandbox,
+  sandboxHeadline,
   type SandboxResult,
 } from '../sandbox';
 import { notify } from '../state';
@@ -28,6 +29,18 @@ function sendModeHint(lang: string): string {
   return isRunnableLanguage(lang) ? `${label} · eseguibile nella sandbox` : label;
 }
 
+function runLabel(lang: string): string {
+  if (isTsLanguage(lang)) return 'Compila ed esegui';
+  if (isJsonLanguage(lang)) return 'Valida JSON';
+  return 'Esegui';
+}
+
+function busyLabel(lang: string): string {
+  if (isTsLanguage(lang)) return 'Compilo…';
+  if (isJsonLanguage(lang)) return 'Controllo…';
+  return 'Eseguo…';
+}
+
 export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState<SandboxResult | null>(null);
@@ -38,8 +51,7 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
     if (running) return;
     setRunning(true);
     try {
-      const res = isJsLanguage(lang) ? await runClosedJsSandbox(code, 2000) : runClosedShellSandbox(code);
-      setOutput(res);
+      setOutput(await runClosedCodeSandbox(code, lang));
     } finally {
       setRunning(false);
     }
@@ -51,7 +63,7 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
         <span class="term-head-left">
           <Icon name="terminal" size={14} />
           <span class="term-lang">{lang}</span>
-          <Badge tone="ok">Closed Sandbox</Badge>
+          <Badge tone="ok">Sandbox isolata</Badge>
         </span>
         <span class="term-head-actions">
           <button
@@ -59,14 +71,14 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
             class="term-btn"
             onClick={(e) => {
               e.stopPropagation();
-              void copyText(code).then((ok) => notify(ok ? 'Code copied.' : 'Copy failed.', 'info', 2000));
+              void copyText(code).then((ok) => notify(ok ? 'Codice copiato.' : 'Copia non riuscita.', 'info', 2000));
             }}
           >
-            <Icon name="copy" size={13} /> Copy
+            <Icon name="copy" size={13} /> Copia
           </button>
           {runnable ? (
             <button type="button" class="term-btn term-btn-run" disabled={running} onClick={(e) => void run(e)}>
-              <Icon name="play" size={13} /> {running ? 'Running…' : 'Run'}
+              <Icon name="play" size={13} /> {running ? busyLabel(lang) : runLabel(lang)}
             </button>
           ) : null}
         </span>
@@ -78,7 +90,7 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
         <div class="term-out">
           <div class="term-out-head">
             <span>
-              {output.ok ? 'Sandbox output' : 'Sandbox error'} · {output.durationMs}ms · no network / no host access
+              {sandboxHeadline(output, lang)} · {output.durationMs}ms · nessuna rete / nessun accesso al dispositivo
             </span>
             <button
               type="button"
@@ -88,7 +100,7 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
                 setOutput(null);
               }}
             >
-              Clear
+              Chiudi
             </button>
           </div>
           <div class="term-out-body">
@@ -100,7 +112,7 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
             {output.result !== null ? <div class="term-line term-line-res">← {output.result}</div> : null}
             {output.error ? <div class="term-line term-line-error">{output.error}</div> : null}
             {output.lines.length === 0 && output.result === null && !output.error ? (
-              <div class="term-line muted">(no output)</div>
+              <div class="term-line muted">(nessun output)</div>
             ) : null}
           </div>
         </div>
@@ -170,8 +182,7 @@ export function CodeShareModal({
     if (!code.trim() || running) return;
     setRunning(true);
     try {
-      const res = isJsLanguage(lang) ? await runClosedJsSandbox(code, 2000) : runClosedShellSandbox(code);
-      setPreview(res);
+      setPreview(await runClosedCodeSandbox(code, lang));
     } finally {
       setRunning(false);
     }
@@ -198,8 +209,9 @@ export function CodeShareModal({
           <Badge tone="ok">Isolato</Badge>
         </div>
         <p class="small muted">
-          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato (JavaScript e Shell possono girare nella
-          sandbox chiusa); come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
+          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato: JavaScript, TypeScript e JSON vengono
+          compilati o controllati ed eseguiti nella sandbox isolata del browser, senza rete né accesso al dispositivo, e anche la Shell gira in una
+          sandbox chiusa; come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
         </p>
 
         <div class="code-mode" role="group" aria-label="Come inviare il codice">
@@ -287,7 +299,7 @@ export function CodeShareModal({
           <div class="term-out">
             <div class="term-out-head">
               <span>
-                {preview.ok ? 'Risultato della prova' : 'Errore'} · {preview.durationMs}ms
+                {sandboxHeadline(preview, lang)} · {preview.durationMs}ms · nessuna rete / nessun accesso al dispositivo
               </span>
             </div>
             <div class="term-out-body">
@@ -308,7 +320,7 @@ export function CodeShareModal({
           </Button>
           {!fileMode && isRunnableLanguage(lang) ? (
             <Button variant="secondary" icon="play" disabled={!code.trim() || running} onClick={() => void testRun()}>
-              {running ? 'Esecuzione…' : 'Prova nella sandbox'}
+              {running ? busyLabel(lang) : 'Prova nella sandbox'}
             </Button>
           ) : null}
           <Button variant="primary" icon={fileMode ? 'file' : 'send'} disabled={!code.trim()} onClick={submit}>

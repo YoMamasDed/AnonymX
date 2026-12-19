@@ -1,8 +1,20 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { CONTENT_SECURITY_POLICY, TERMINAL_SANDBOX_CSP } from '../csp';
 import { isSafeReactionKey, parseGroupPacket } from '../src/domain/groups';
-import { formatCodeFence, parseMessageSegments, runClosedShellSandbox } from '../src/ui/sandbox';
+import {
+  closedSandboxLang,
+  formatCodeFence,
+  isRunnableLanguage,
+  parseMessageSegments,
+  runClosedShellSandbox,
+  sandboxHeadline,
+  TS_COMPILER_URL,
+  TS_LIBS_URL,
+  type SandboxResult,
+} from '../src/ui/sandbox';
 
 describe('hardening sicurezza e sandbox chiusa', () => {
   it('blocca chiavi prototipo (prototype pollution / crash DoS) nelle reazioni di gruppo', () => {
@@ -63,6 +75,45 @@ describe('hardening sicurezza e sandbox chiusa', () => {
       expect(segs[1].lang).toBe('js');
       expect(segs[1].code).toContain('return 42;');
     }
+  });
+
+  it('JavaScript, TypeScript e JSON usano la sandbox isolata; Shell resta la mini-shell virtuale', () => {
+    expect(closedSandboxLang('js')).toBe('js');
+    expect(closedSandboxLang('javascript')).toBe('js');
+    expect(closedSandboxLang('ts')).toBe('ts');
+    expect(closedSandboxLang('TypeScript')).toBe('ts');
+    expect(closedSandboxLang('json')).toBe('json');
+    expect(closedSandboxLang('python')).toBeNull();
+    expect(closedSandboxLang('bash')).toBeNull();
+    for (const lang of ['js', 'ts', 'typescript', 'json', 'sh', 'bash']) expect(isRunnableLanguage(lang)).toBe(true);
+    for (const lang of ['python', 'rust', 'text', 'html']) expect(isRunnableLanguage(lang)).toBe(false);
+    expect(TS_LIBS_URL).toBe('./ts/ts-libs.js');
+    expect(TS_COMPILER_URL).toBe('./ts/typescript.js');
+
+    const base: Omit<SandboxResult, 'ok' | 'phase' | 'error' | 'result'> = { lines: [], durationMs: 12 };
+    expect(sandboxHeadline({ ...base, ok: true, result: '1', error: null, phase: 'run' }, 'ts')).toBe('Risultato sandbox');
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'compile' }, 'ts')).toBe(
+      'Errore di compilazione',
+    );
+    expect(sandboxHeadline({ ...base, ok: true, result: '{}', error: null, phase: 'compile' }, 'json')).toBe('JSON valido');
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'compile' }, 'json')).toBe(
+      'JSON non valido',
+    );
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', timedOut: true }, 'js')).toBe('Tempo scaduto');
+  });
+
+  it('la sandbox terminale pubblicata non contiene eval diretto e usa il compilatore caricato da file locali', async () => {
+    const html = await readFile(fileURLToPath(new URL('../public/terminal-sandbox.html', import.meta.url)), 'utf8');
+    const js = await readFile(fileURLToPath(new URL('../public/terminal-sandbox.js', import.meta.url)), 'utf8');
+    expect(html).toContain('Content-Security-Policy');
+    expect(html).toContain("connect-src 'none'");
+    expect(html).toContain("script-src 'self' 'unsafe-eval'");
+    expect(html).toContain('<script src="./terminal-sandbox.js"></script>');
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i);
+    expect(js).not.toMatch(/[^.\w]eval\s*\(/);
+    expect(js).not.toMatch(/https?:\/\//);
+    expect(js).toContain('__ANONYMX_TS_LIBS__');
+    expect(js).toContain('createProgram');
   });
 
   it('la mini-shell virtuale chiusa blocca comandi OS e operatori shell pericolosi', () => {

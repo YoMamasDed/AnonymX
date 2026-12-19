@@ -263,10 +263,13 @@ export interface RtcMessage {
   why?: RtcReason;
 }
 
+export const MAX_RCPT_MIDS = 64;
+
 export type AppMessage =
   | { k: 'hi'; name: string; kind: Kind; level: Level }
   | { k: 'txt'; text: string; ts: number }
   | { k: 'ack'; mids: string[] }
+  | { k: 'rcpt'; mids: string[] }
   | { k: 'lvl'; level: Level }
   | { k: 'prof'; name: string; bio: string; rev: number; clear?: ImageSlot[] }
   | { k: 'frame'; id: string; rev: number }
@@ -312,6 +315,10 @@ export function parseAppMessage(bytes: Uint8Array): AppMessage | null {
     case 'ack':
       return Array.isArray(o.mids) && o.mids.length > 0 && o.mids.length <= 100 && o.mids.every(isMid)
         ? { k: 'ack', mids: o.mids as string[] }
+        : null;
+    case 'rcpt':
+      return Array.isArray(o.mids) && o.mids.length > 0 && o.mids.length <= MAX_RCPT_MIDS && o.mids.every(isMid)
+        ? { k: 'rcpt', mids: o.mids as string[] }
         : null;
     case 'lvl':
       return isLevel(o.level) ? { k: 'lvl', level: o.level } : null;

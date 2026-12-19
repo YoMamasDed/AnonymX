@@ -39,6 +39,7 @@ import {
 } from './types.js';
 import {
   InnerType,
+  MAX_RCPT_MIDS,
   buildAcceptBody,
   buildRequestBody,
   bundleFromJson,
@@ -131,11 +132,13 @@ export interface MediaInput {
   once?: boolean;
 }
 
+type Reply = 'ack' | 'rcpt' | 'none';
+
 type Effects = {
   ops: VaultOp[];
   after: Array<() => void>;
   events: MessengerEvent[];
-  ack: boolean;
+  reply: Reply;
 };
 
 interface FlushRequest {
@@ -163,9 +166,15 @@ function sniffImage(b: Uint8Array): ImageMime | null {
 
 const newFlushRequest = (): FlushRequest => ({ queued: false, all: false, only: new Set() });
 
+const seenEntry = (mid: string, reply: Reply): string => (reply === 'rcpt' ? `~${mid}` : reply === 'none' ? `!${mid}` : mid);
+
 const RESEND_GUARD_MS = 3000;
 const FLUSH_BATCH = 25;
 const PRUNE_EVERY_MS = 60 * 60_000;
+const SIG_RETRY_MIN_MS = 2000;
+const SIG_RETRY_MAX_MS = 8000;
+const ACK_TTL_MS = 120_000;
+const RCPT_TTL_MS = 60_000;
 
 export class Messenger {
   readonly identity: Identity;
@@ -195,8 +204,10 @@ export class Messenger {
   private deliverBacklog = 0;
   private inboxFullNotified = false;
   private readonly pendingAcks = new Map<string, Set<string>>();
+  private readonly pendingRcpts = new Map<string, Set<string>>();
   private readonly imgInbox = new Map<string, ImageAssembly>();
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
+  private rcptTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private readonly media: MediaService;
   private readonly calls: CallService;
@@ -340,7 +351,8 @@ export class Messenger {
     this.deliveryWatch.clear();
     if (this.tick) clearInterval(this.tick);
     if (this.ackTimer) clearTimeout(this.ackTimer);
-    this.tick = this.ackTimer = null;
+    if (this.rcptTimer) clearTimeout(this.rcptTimer);
+    this.tick = this.ackTimer = this.rcptTimer = null;
     this.client?.stop();
     this.client = null;
     this.listeners.clear();
@@ -992,7 +1004,7 @@ export class Messenger {
     const { mid } = await this.ops.run(async () => {
       const c = this.contacts.get(contactId);
       if (!c || c.state !== 'active') throw new UserError('Contatto non disponibile.');
-      return this.queueApp(contactId, msg, { type: 'ctrl', ttlMs });
+      return this.queueApp(contactId, msg, { type: 'sig', ttlMs });
     });
     if (onFailure) {
       const timer = setTimeout(() => this.deliveryWatch.delete(mid), 20_000);
@@ -1286,7 +1298,7 @@ export class Messenger {
     contactId: string,
     app: AppMessage,
     options: {
-      type: 'msg' | 'ctrl';
+      type: 'msg' | 'ctrl' | 'sig';
       ttlMs?: number;
       update?: (c: Contact) => void;
       extra?: (mid: string, c: Contact) => { ops: VaultOp[]; ref?: number };
@@ -1344,7 +1356,9 @@ export class Messenger {
 
   private ackTimeout(item: OutboxItem): number {
     const n = Math.max(0, item.attempts - 1);
-    return item.type === 'req' ? Math.min(60 * 60_000, 5 * 60_000 * 2 ** n) : Math.min(5 * 60_000, 15_000 * 2 ** n);
+    if (item.type === 'sig') return Math.min(SIG_RETRY_MAX_MS, SIG_RETRY_MIN_MS * 2 ** n);
+    if (item.type === 'req') return Math.min(60 * 60_000, 5 * 60_000 * 2 ** n);
+    return Math.min(5 * 60_000, 15_000 * 2 ** n);
   }
 
   private async flushOutbox(req: FlushRequest): Promise<void> {
@@ -1395,7 +1409,7 @@ export class Messenger {
       item.nextAt = now + this.ackTimeout(item);
       ops.push({ table: 'outbox', id: item.mid, value: item });
       if (typeof item.ref === 'number') {
-        await this.setMessageStatus(item.to, item.ref, item.attempts > 1 ? 'queued' : 'sent', ops);
+        await this.setMessageStatus(item.to, item.ref, 'sent', ops);
         touched.add(item.to);
       }
     }
@@ -1479,7 +1493,38 @@ export class Messenger {
       const mids = [...set];
       for (let i = 0; i < mids.length; i += 100) {
         try {
-          await this.queueApp(contactId, { k: 'ack', mids: mids.slice(i, i + 100) }, { type: 'ctrl' });
+          await this.queueApp(contactId, { k: 'ack', mids: mids.slice(i, i + 100) }, { type: 'sig', ttlMs: ACK_TTL_MS });
+        } catch {
+        }
+      }
+    }
+    this.requestFlush(true);
+  }
+
+  private queueReceipt(contactId: string, mid: string): void {
+    let set = this.pendingRcpts.get(contactId);
+    if (!set) {
+      set = new Set();
+      this.pendingRcpts.set(contactId, set);
+    }
+    set.add(mid);
+    if (this.rcptTimer) return;
+    this.rcptTimer = setTimeout(() => {
+      this.rcptTimer = null;
+      void this.ops.run(() => this.sendPendingRcpts()).catch(() => undefined);
+    }, this.init.ackDelayMs ?? 30);
+  }
+
+  private async sendPendingRcpts(): Promise<void> {
+    const batches = [...this.pendingRcpts.entries()];
+    this.pendingRcpts.clear();
+    for (const [contactId, set] of batches) {
+      const c = this.contacts.get(contactId);
+      if (!c || c.state !== 'active') continue;
+      const mids = [...set];
+      for (let i = 0; i < mids.length; i += MAX_RCPT_MIDS) {
+        try {
+          await this.queueApp(contactId, { k: 'rcpt', mids: mids.slice(i, i + MAX_RCPT_MIDS) }, { type: 'ctrl', ttlMs: RCPT_TTL_MS });
         } catch {
         }
       }
@@ -1813,20 +1858,21 @@ export class Messenger {
     return this.seenCache.get(contactId) ?? [];
   }
 
-  private seenKind(contactId: string, mid: string): 'ack' | 'silent' | null {
+  private seenKind(contactId: string, mid: string): Reply | null {
     const list = this.seenList(contactId);
     if (list.includes(mid)) return 'ack';
-    if (list.includes(`~${mid}`)) return 'silent';
+    if (list.includes(`~${mid}`)) return 'rcpt';
+    if (list.includes(`!${mid}`)) return 'none';
     return null;
   }
 
-  private seenMidOp(contactId: string, mid: string, silent = false): VaultOp {
-    const list = [...this.seenList(contactId), silent ? `~${mid}` : mid].slice(-LIMITS.seenMids);
+  private seenMidOp(contactId: string, mid: string, reply: Reply = 'ack'): VaultOp {
+    const list = [...this.seenList(contactId), seenEntry(mid, reply)].slice(-LIMITS.seenMids);
     return { table: 'seen', id: contactId, value: { mids: list } };
   }
 
-  private markSeen(contactId: string, mid: string, silent = false): void {
-    this.seenCache.set(contactId, [...this.seenList(contactId), silent ? `~${mid}` : mid].slice(-LIMITS.seenMids));
+  private markSeen(contactId: string, mid: string, reply: Reply = 'ack'): void {
+    this.seenCache.set(contactId, [...this.seenList(contactId), seenEntry(mid, reply)].slice(-LIMITS.seenMids));
   }
 
   private async loadSeen(contactId: string): Promise<void> {
@@ -1843,7 +1889,8 @@ export class Messenger {
     await this.loadSeen(senderFp);
     const seen = this.seenKind(senderFp, sig.mid);
     if (seen) {
- if (seen === 'ack') this.queueAck(senderFp, sig.mid);
+      if (seen === 'ack') this.queueAck(senderFp, sig.mid);
+      else if (seen === 'rcpt') this.queueReceipt(senderFp, sig.mid);
       return;
     }
 
@@ -1853,10 +1900,10 @@ export class Messenger {
       effects = await this.signal.transaction(async (tx) => {
         const plain = await tx.decrypt(senderFp, sig.signalType, sig.ciphertext);
         const app = parseAppMessage(plain);
-        const fx: Effects = app ? await this.applyApp(next, app, sig.mid) : { ops: [], after: [], events: [], ack: true };
+        const fx: Effects = app ? await this.applyApp(next, app, sig.mid) : { ops: [], after: [], events: [], reply: 'ack' };
         return {
           result: fx,
-          ops: [...fx.ops, this.seenMidOp(senderFp, sig.mid, !fx.ack), { table: 'contacts', id: next.id, value: next }],
+          ops: [...fx.ops, this.seenMidOp(senderFp, sig.mid, fx.reply), { table: 'contacts', id: next.id, value: next }],
         };
       });
     } catch {
@@ -1873,16 +1920,17 @@ export class Messenger {
     }
     this.decryptFailures.delete(senderFp);
     this.contacts.set(next.id, next);
-    this.markSeen(senderFp, sig.mid, !effects.ack);
+    this.markSeen(senderFp, sig.mid, effects.reply);
     for (const f of effects.after) f();
-    if (effects.ack) this.queueAck(senderFp, sig.mid);
+    if (effects.reply === 'ack') this.queueAck(senderFp, sig.mid);
+    else if (effects.reply === 'rcpt') this.queueReceipt(senderFp, sig.mid);
     for (const e of effects.events) this.emit(e);
     this.emit({ type: 'contacts' });
     this.requestFlush(true, senderFp);
   }
 
   private async applyApp(c: Contact, app: AppMessage, mid: string): Promise<Effects> {
-    const fx: Effects = { ops: [], after: [], events: [], ack: true };
+    const fx: Effects = { ops: [], after: [], events: [], reply: 'ack' };
     const now = this.now();
 
     switch (app.k) {
@@ -1895,7 +1943,7 @@ export class Messenger {
         break;
       }
       case 'ack': {
-        fx.ack = false;
+        fx.reply = 'rcpt';
         for (const delivered of app.mids) {
           const item = this.outbox.get(delivered);
           if (!item || item.to !== c.id || item.type === 'req') continue;
@@ -1904,6 +1952,16 @@ export class Messenger {
           fx.after.push(() => this.outbox.delete(delivered));
         }
         fx.events.push({ type: 'messages', contactId: c.id });
+        break;
+      }
+      case 'rcpt': {
+        fx.reply = 'none';
+        for (const received of app.mids) {
+          const item = this.outbox.get(received);
+          if (!item || item.to !== c.id || item.type !== 'sig') continue;
+          fx.ops.push({ table: 'outbox', id: received, delete: true });
+          fx.after.push(() => this.outbox.delete(received));
+        }
         break;
       }
       case 'lvl': {
@@ -1995,7 +2053,7 @@ export class Messenger {
         break;
       }
       case 'hi': {
- fx.ack = true;
+        fx.reply = 'ack';
         break;
       }
       case 'media': {
@@ -2045,7 +2103,7 @@ export class Messenger {
         break;
       }
       case 'rtc': {
-        fx.ack = false;
+        fx.reply = 'rcpt';
         const cid = c.id;
         fx.after.push(() => {
           if (app.p === 'xfer') this.media.onRtc(cid, app);

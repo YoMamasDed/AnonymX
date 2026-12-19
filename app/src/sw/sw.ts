@@ -7,10 +7,13 @@ declare const __PRECACHE__: ReadonlyArray<readonly [string, string]>;
 declare const __CACHE_NAME__: string;
 
 const CACHE_PREFIX = 'ax-shell-';
+const TS_CACHE_PREFIX = 'ax-ts-';
+const TS_CACHE = `${TS_CACHE_PREFIX}${__CACHE_NAME__}`;
 const scope = self.registration.scope;
 const urlOf = (path: string): string => new URL(path, scope).href;
 const INDEX_URL = urlOf('index.html');
 const SHELL_URLS: string[] = __PRECACHE__.map(([path]) => urlOf(path));
+const TS_URLS = new Set([urlOf('ts/typescript.js'), urlOf('ts/ts-libs.js')]);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -32,6 +35,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       for (const key of await caches.keys()) {
         if (key.startsWith(CACHE_PREFIX) && key !== __CACHE_NAME__) await caches.delete(key);
+        if (key.startsWith(TS_CACHE_PREFIX) && key !== TS_CACHE) await caches.delete(key);
       }
       await destroyExpiredVaults().catch(() => 0);
       await self.clients.claim();
@@ -66,6 +70,21 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(__CACHE_NAME__);
         return (await cache.match(url.origin + url.pathname)) ?? fetch(request);
+      })(),
+    );
+    return;
+  }
+
+  if (TS_URLS.has(url.origin + url.pathname)) {
+    const key = url.origin + url.pathname;
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(TS_CACHE);
+        const hit = await cache.match(key);
+        if (hit) return hit;
+        const response = await fetch(request);
+        if (response.ok) await cache.put(key, response.clone());
+        return response;
       })(),
     );
   }

@@ -156,7 +156,9 @@ export function dismissToast(id: number): void {
 
 export function describeError(e: unknown): string {
   if (e instanceof UserError) return e.message;
-  if (e instanceof VaultAuthError) return 'Nome utente o password non validi.';
+  if (e instanceof VaultAuthError) {
+    return 'Nome utente o password non validi. Tocca l’occhio per controllare la password: la tastiera del telefono può cambiare maiuscole o aggiungere spazi. L’account è salvato solo su questo dispositivo.';
+  }
   if (e instanceof VaultBusyError) return 'Questo account è già aperto in un’altra scheda o finestra di AnonymX. Chiudila e riprova.';
   if (e instanceof VaultCorruptError) return 'I dati salvati su questo dispositivo risultano danneggiati.';
   if (e instanceof Error && e.name === 'QuotaExceededError') return 'Spazio sul dispositivo esaurito.';

@@ -193,6 +193,7 @@ describe('messaggi applicativi', () => {
       { k: 'hi', name: 'Bob', kind: 'standard', level: 'unknown' },
       { k: 'txt', text: 'ciao', ts: 123 },
       { k: 'ack', mids: [mid] },
+      { k: 'rcpt', mids: [mid] },
       { k: 'lvl', level: 'friend' },
       { k: 'prof', name: 'Bob', bio: 'ciao', rev: 2 },
       { k: 'img', slot: 'pfp', mime: 'image/webp', data: 'QUJD', rev: 1 },
@@ -228,6 +229,9 @@ describe('messaggi applicativi', () => {
     expect(p({ k: 'ack', mids: [] })).toBeNull();
     expect(p({ k: 'ack', mids: ['non-un-mid'] })).toBeNull();
     expect(p({ k: 'ack', mids: Array(101).fill(mid) })).toBeNull();
+    expect(p({ k: 'rcpt', mids: [] })).toBeNull();
+    expect(p({ k: 'rcpt', mids: ['non-un-mid'] })).toBeNull();
+    expect(p({ k: 'rcpt', mids: Array(65).fill(mid) })).toBeNull();
     expect(p({ k: 'lvl', level: 'god' })).toBeNull();
     expect(p({ k: 'prof', name: 'x', bio: 'y', rev: -1 })).toBeNull();
     expect(p({ k: 'img', slot: 'cover', mime: 'image/png', data: 'QUJD', rev: 0 })).toBeNull();

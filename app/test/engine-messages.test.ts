@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fromB64, utf8 } from '../src/core/bytes';
 import { seal } from '../src/core/sealed';
 import { InnerType, encodeInner } from '../src/domain/wire';
-import { Clock, advanceUntil, allMessages, befriend, makePeer, quiet, rawClient, restartPeer, settled, texts, textsIn, type Peer, type PeerOptions } from './support/peers';
+import { Clock, advanceUntil, allMessages, befriend, internals, makePeer, quiet, rawClient, restartPeer, settled, texts, textsIn, type Peer, type PeerOptions } from './support/peers';
 import { startRealServer, waitUntil, type RunningServer } from './support/server';
 
 let server: RunningServer;
@@ -82,7 +82,8 @@ describe('messaggi', () => {
     expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
     expect(alice.m.pendingOutbox).toBe(1);
     clock.advance(16_000);
-    await waitUntil(async () => (await allMessages(alice, bob.m.fingerprint)).at(-1)?.status === 'queued', 'di nuovo in coda');
+    await quiet(300);
+    expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
     expect(alice.m.pendingOutbox).toBe(1);
 
     const bob2 = await restart(bob);
@@ -108,6 +109,40 @@ describe('messaggi', () => {
     await waitUntil(async () => (await allMessages(alice2, bob.m.fingerprint)).at(-1)?.status === 'delivered', 'riconferma dopo il rinvio');
     expect(alice2.m.pendingOutbox).toBe(0);
     expect((await texts(bob, alice2.m.fingerprint)).filter((t) => t === 'importante')).toHaveLength(1);
+  });
+
+  it('ack perso al primo invio: il destinatario lo ritrasmette da solo e il messaggio risulta consegnato', async () => {
+    const { alice, bob } = await pair();
+    const client = internals(bob.m).client!;
+    const realSend = client.send.bind(client);
+    let drop = 1;
+    client.send = (to, payload, cid) => {
+      if (drop > 0) {
+        drop--;
+        return true;
+      }
+      return realSend(to, payload, cid);
+    };
+    await alice.m.sendText(bob.m.fingerprint, 'conferma persa');
+    await waitUntil(async () => (await texts(bob, alice.m.fingerprint)).includes('conferma persa'), 'Bob riceve');
+    await quiet(300);
+    expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
+    expect(alice.m.pendingOutbox).toBe(1);
+    await waitUntil(async () => (await allMessages(alice, bob.m.fingerprint)).at(-1)?.status === 'delivered', 'consegnato con la ritrasmissione dell’ack', 8000);
+    await waitUntil(() => alice.m.pendingOutbox === 0 && bob.m.pendingOutbox === 0, 'code di invio vuote', 8000);
+    expect((await texts(bob, alice.m.fingerprint)).filter((t) => t === 'conferma persa')).toHaveLength(1);
+  });
+
+  it('nessuna raffica infinita di ricevute: dopo lo scambio le code restano vuote', async () => {
+    const { alice, bob } = await pair();
+    await alice.m.sendText(bob.m.fingerprint, 'uno');
+    await bob.m.sendText(alice.m.fingerprint, 'due');
+    await settled(alice, bob);
+    await quiet(500);
+    expect(alice.m.pendingOutbox).toBe(0);
+    expect(bob.m.pendingOutbox).toBe(0);
+    expect(await textsIn(bob, alice.m.fingerprint)).toEqual(['uno']);
+    expect(await textsIn(alice, bob.m.fingerprint)).toEqual(['due']);
   });
 
   it('una busta ripetuta dalla rete non crea un secondo messaggio', async () => {
@@ -195,8 +230,10 @@ describe('messaggi', () => {
     bob.m.stop();
     await alice.m.sendText(bob.m.fingerprint, 'ripensamento');
     await quiet(300);
+    expect((await allMessages(alice, bob.m.fingerprint)).at(-1)?.status).toBe('sent');
     clock.advance(16_000);
-    await waitUntil(async () => (await allMessages(alice, bob.m.fingerprint)).at(-1)?.status === 'queued', 'di nuovo in coda');
+    await quiet(300);
+    expect(alice.m.pendingOutbox).toBe(1);
     const draft = (await allMessages(alice, bob.m.fingerprint)).at(-1)!;
     await alice.m.deleteMessage(bob.m.fingerprint, draft.seq);
     expect(alice.m.pendingOutbox).toBe(0);

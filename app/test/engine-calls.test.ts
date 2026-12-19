@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserError } from '../src/domain/engine';
 import { newId16 } from '../src/domain/wire';
-import { befriend, forgeSend, makePeer, quiet, type Peer, type PeerOptions } from './support/peers';
+import { befriend, forgeSend, internals, makePeer, quiet, type Peer, type PeerOptions } from './support/peers';
 import { FakeNet, fakeSdp } from './support/rtc';
 import { startRealServer, waitUntil, type RunningServer } from './support/server';
 
@@ -119,6 +119,32 @@ describe('chiamate vocali: il percorso normale', () => {
     await waitCall(alice, null, 'Alice vede la fine');
     expect(bob.m.callInfo()).toBeNull();
     bob.m.hangupCall();
+  });
+
+  it('se l\'answer si perde al primo invio, chi risponde lo ritrasmette e la chiamata parte lo stesso', async () => {
+    const { alice, bob } = await pair('friend');
+    await alice.m.startCall(bob.m.fingerprint);
+    await waitCall(bob, 'ringing', 'Bob sente squillare');
+    await waitCall(alice, 'ringing', 'Alice vede che squilla');
+    await quiet(150);
+    const client = internals(bob.m).client!;
+    const realSend = client.send.bind(client);
+    let drop = 1;
+    client.send = (to, payload, cid) => {
+      if (drop > 0 && payload.length > 300) {
+        drop--;
+        return true;
+      }
+      return realSend(to, payload, cid);
+    };
+    const accepting = bob.m.acceptCall();
+    await quiet(500);
+    expect(alice.m.callInfo()?.state).toBe('ringing');
+    await waitCall(alice, 'active', 'Alice in chiamata dopo la ritrasmissione dell’answer', 9000);
+    await accepting;
+    expect(bob.m.callInfo()?.state).toBe('active');
+    alice.m.hangupCall();
+    await waitCall(bob, null, 'Bob vede la fine');
   });
 
   it('se uno dei due sparisce (rete, app chiusa) la chiamata si chiude anche per l\'altro', async () => {

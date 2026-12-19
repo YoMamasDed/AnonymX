@@ -83,15 +83,25 @@ type InputProps = JSX.InputHTMLAttributes<HTMLInputElement> & {
   reveal?: boolean;
 };
 
+const SECRET_INPUT_ATTRS = { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'off', spellcheck: false } as const;
+
 export function TextInput({ label, hint, error, reveal, type = 'text', class: cls, id, ...rest }: InputProps) {
   const auto = useId();
   const fieldId = typeof id === 'string' ? id : auto;
   const [shown, setShown] = useState(false);
   const effective = reveal && shown ? 'text' : type;
+  const secret = reveal === true || type === 'password';
   return (
     <Field label={label} hint={hint} error={error} htmlFor={fieldId}>
       <div class="input-wrap">
-        <input id={fieldId} class={`input${cls ? ` ${cls}` : ''}`} type={effective} aria-invalid={error ? 'true' : undefined} {...rest} />
+        <input
+          id={fieldId}
+          class={`input${cls ? ` ${cls}` : ''}`}
+          type={effective}
+          aria-invalid={error ? 'true' : undefined}
+          {...(secret ? SECRET_INPUT_ATTRS : {})}
+          {...rest}
+        />
         {reveal ? (
           <button type="button" class="input-reveal" aria-label={shown ? 'Nascondi' : 'Mostra'} onClick={() => setShown(!shown)}>
             <Icon name={shown ? 'eyeOff' : 'eye'} size={18} />

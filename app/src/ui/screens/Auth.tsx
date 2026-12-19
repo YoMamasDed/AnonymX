@@ -111,6 +111,7 @@ function LoginForm() {
         onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
         autocomplete="username"
         autocapitalize="off"
+        autocorrect="off"
         spellcheck={false}
         required
         disabled={progress !== null}
@@ -175,6 +176,7 @@ function CreateForm() {
         hint="Usato solo per sbloccare l'app su questo dispositivo. Gli altri ti trovano con il tuo ID."
         autocomplete="username"
         autocapitalize="off"
+        autocorrect="off"
         spellcheck={false}
         disabled={progress !== null}
       />

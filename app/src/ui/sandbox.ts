@@ -7,14 +7,24 @@ export interface SandboxLine {
   text: string;
 }
 
+export type SandboxPhase = 'compile' | 'run';
+
+export type ClosedSandboxLang = 'js' | 'ts' | 'json';
+
 export interface SandboxResult {
   ok: boolean;
   lines: SandboxLine[];
   result: string | null;
   error: string | null;
+  phase?: SandboxPhase;
   timedOut?: boolean;
   durationMs: number;
 }
+
+export const TS_LIBS_URL = './ts/ts-libs.js';
+export const TS_COMPILER_URL = './ts/typescript.js';
+const TS_TIMEOUT_MS = 20000;
+const RESULT_MAX_CHARS = 8192;
 
 const FENCE_RE = /```([A-Za-z0-9_+-]{0,20})[ \t]*\n([\s\S]*?)```/g;
 
@@ -55,8 +65,37 @@ export function isShellLanguage(lang: string): boolean {
   return l === 'sh' || l === 'bash' || l === 'shell' || l === 'terminal' || l === 'zsh';
 }
 
+export function isTsLanguage(lang: string): boolean {
+  const l = lang.toLowerCase();
+  return l === 'ts' || l === 'typescript' || l === 'mts' || l === 'cts';
+}
+
+export function isJsonLanguage(lang: string): boolean {
+  return lang.toLowerCase() === 'json';
+}
+
+export function closedSandboxLang(lang: string): ClosedSandboxLang | null {
+  if (isJsLanguage(lang)) return 'js';
+  if (isTsLanguage(lang)) return 'ts';
+  if (isJsonLanguage(lang)) return 'json';
+  return null;
+}
+
 export function isRunnableLanguage(lang: string): boolean {
-  return isJsLanguage(lang) || isShellLanguage(lang);
+  return closedSandboxLang(lang) !== null || isShellLanguage(lang);
+}
+
+export function sandboxHeadline(res: SandboxResult, lang: string): string {
+  if (res.timedOut) return 'Tempo scaduto';
+  if (isJsonLanguage(lang)) return res.ok ? 'JSON valido' : 'JSON non valido';
+  if (res.phase === 'compile') return res.ok ? 'Compilazione riuscita' : 'Errore di compilazione';
+  if (res.phase === 'run') return res.ok ? 'Risultato sandbox' : 'Errore in esecuzione';
+  return res.ok ? 'Risultato sandbox' : 'Errore sandbox';
+}
+
+export function runClosedCodeSandbox(code: string, lang: string): Promise<SandboxResult> {
+  if (closedSandboxLang(lang) === null && isShellLanguage(lang)) return Promise.resolve(runClosedShellSandbox(code));
+  return runClosedJsSandbox(code, 2000, lang);
 }
 
 function randomToken(): string {
@@ -65,11 +104,13 @@ function randomToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<SandboxResult> {
+export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js'): Promise<SandboxResult> {
   const started = performance.now();
+  const kind: ClosedSandboxLang = closedSandboxLang(lang) ?? 'js';
+  const limit = kind === 'ts' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
   return new Promise((resolve) => {
     if (typeof document === 'undefined') {
-      resolve({ ok: false, lines: [], result: null, error: 'Browser sandbox unavailable.', durationMs: 0 });
+      resolve({ ok: false, lines: [], result: null, error: 'Sandbox non disponibile in questo ambiente.', durationMs: 0 });
       return;
     }
 
@@ -105,7 +146,16 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<Sand
 
       if (data.ready === true && !sent) {
         sent = true;
-        iframe.contentWindow?.postMessage({ token, code }, '*');
+        iframe.contentWindow?.postMessage(
+          {
+            token,
+            code,
+            lang: kind,
+            libsUrl: TS_LIBS_URL,
+            compilerUrl: TS_COMPILER_URL,
+          },
+          '*',
+        );
         return;
       }
 
@@ -118,11 +168,13 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<Sand
           lvl === 'info' || lvl === 'warn' || lvl === 'error' ? lvl : 'log';
         return { level, text: typeof rec?.text === 'string' ? rec.text.slice(0, 1024) : '' };
       });
+      const phase = data.phase === 'compile' || data.phase === 'run' ? data.phase : undefined;
       finish({
         ok: data.ok === true,
         lines,
-        result: typeof data.result === 'string' ? data.result.slice(0, 2048) : null,
+        result: typeof data.result === 'string' ? data.result.slice(0, RESULT_MAX_CHARS) : null,
         error: typeof data.error === 'string' ? data.error.slice(0, 1024) : null,
+        ...(phase ? { phase } : {}),
       });
     };
 
@@ -131,10 +183,10 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000): Promise<Sand
         ok: false,
         lines: [],
         result: null,
-        error: `Execution stopped after ${timeoutMs}ms (infinite loop or timeout protection).`,
+        error: `Esecuzione interrotta dopo ${limit}ms (loop infinito o tempo scaduto).`,
         timedOut: true,
       });
-    }, timeoutMs);
+    }, limit);
 
     window.addEventListener('message', onMessage);
     document.body.appendChild(iframe);

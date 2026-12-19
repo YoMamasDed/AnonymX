@@ -161,8 +161,9 @@ export async function settled(a: Peer, b: Peer): Promise<void> {
 
 export function internals(m: Messenger) {
   return m as unknown as {
-    queueApp(contactId: string, app: AppMessage, options: { type: 'msg' | 'ctrl' }): Promise<{ mid: string }>;
+    queueApp(contactId: string, app: AppMessage, options: { type: 'msg' | 'ctrl' | 'sig'; ttlMs?: number }): Promise<{ mid: string }>;
     requestFlush(force: boolean, only?: string): void;
+    client: { send(to: string, payload: Uint8Array, cid?: string): boolean } | null;
   };
 }
 
