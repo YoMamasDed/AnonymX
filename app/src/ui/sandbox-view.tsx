@@ -45,12 +45,15 @@ export function useSandboxRun() {
   const [prompt, setPrompt] = useState<StdinPromptState | null>(null);
   const [promptValue, setPromptValue] = useState('');
   const [stdin, setStdin] = useState('');
+  const [needsStdin, setNeedsStdin] = useState(false);
+  const [stdinFocusTick, setStdinFocusTick] = useState(0);
   const runId = useRef(0);
   const promptRef = useRef<StdinPromptState | null>(null);
   const stdinRef = useRef('');
   const changeStdin = (value: string) => {
     stdinRef.current = value;
     setStdin(value);
+    if (value.trim() !== '') setNeedsStdin(false);
   };
 
   const resolvePrompt = (value: string | null) => {
@@ -78,6 +81,7 @@ export function useSandboxRun() {
     setLive([]);
     stdinRef.current = '';
     setStdin('');
+    setNeedsStdin(false);
   };
 
   const run = async (code: string, lang: string) => {
@@ -87,6 +91,7 @@ export function useSandboxRun() {
     setRunning(true);
     setOutput(null);
     setLive([]);
+    setNeedsStdin(false);
     try {
       const res = await runClosedCodeSandbox(code, lang, stdinRef.current, {
         onProgress: (lines) => {
@@ -104,7 +109,12 @@ export function useSandboxRun() {
             setPrompt(next);
           }),
       });
-      if (runId.current === id) setOutput(res);
+      if (runId.current === id) {
+        setOutput(res);
+        const missing = !res.ok && [res.error ?? '', ...res.lines.map((l) => l.text)].some((t) => t.includes('Input esaurito'));
+        setNeedsStdin(missing);
+        if (missing) setStdinFocusTick((n) => n + 1);
+      }
     } finally {
       if (runId.current === id) {
         resolvePrompt(null);
@@ -135,6 +145,8 @@ export function useSandboxRun() {
     setPromptValue,
     stdin,
     setStdin: changeStdin,
+    needsStdin,
+    stdinFocusTick,
     submitPrompt,
     cancelPrompt: () => resolvePrompt(null),
     reset,
@@ -148,24 +160,36 @@ export function SandboxInput({
   value,
   onInput,
   disabled,
+  focusTick = 0,
+  highlight = false,
 }: {
   id: string;
   value: string;
   onInput: (value: string) => void;
   disabled?: boolean;
+  focusTick?: number;
+  highlight?: boolean;
 }) {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focusTick > 0) {
+      inputRef.current?.focus();
+      inputRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [focusTick]);
   return (
-    <div class="field sandbox-stdin">
+    <div class={`field sandbox-stdin${highlight ? ' is-needed' : ''}`}>
       <label class="field-label" htmlFor={id}>
         Input del programma (facoltativo)
       </label>
       <textarea
+        ref={inputRef}
         id={id}
         class="input"
         rows={2}
         value={value}
         maxLength={4000}
-        placeholder={'Una riga per ogni richiesta, nell’ordine.\nPer esempio:\nprima risposta\nseconda risposta'}
+        placeholder={'Una riga per ogni richiesta, nell’ordine.\nPer esempio: prima↵seconda'}
         spellcheck={false}
         autocapitalize="off"
         autocorrect="off"

@@ -281,7 +281,14 @@ export function CodeViewer({
 
       {runnable && sandboxAcceptsStdin(lang) ? (
         <div class="code-stdin">
-          <SandboxInput id="viewer-stdin" value={sb.stdin} onInput={sb.setStdin} disabled={sb.running} />
+          <SandboxInput
+            id="viewer-stdin"
+            value={sb.stdin}
+            onInput={sb.setStdin}
+            disabled={sb.running}
+            focusTick={sb.stdinFocusTick}
+            highlight={sb.needsStdin}
+          />
         </div>
       ) : null}
 

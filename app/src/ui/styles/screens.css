@@ -2176,9 +2176,6 @@ button.list-item:hover:not(:disabled) {
 .term-prompt .term-btn {
   flex: none;
 }
-.term-dialog {
-  max-width: 560px;
-}
 .term-editor {
   font-family: var(--mono);
   font-size: 0.84rem;
@@ -2241,6 +2238,16 @@ button.list-item:hover:not(:disabled) {
 .code-mode-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.code-share-top {
+  gap: 10px;
+}
+.code-share-top .code-mode {
+  flex: 1;
+  min-width: 0;
+}
+.code-share-top .code-mode-btn {
+  white-space: nowrap;
 }
 
 .file-actions {
@@ -2551,16 +2558,24 @@ button.list-item:hover:not(:disabled) {
   font-size: 0.8rem;
 }
 .term-stdin {
-  padding: 6px 10px 8px;
+  padding: 8px 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #14181f;
   font-size: 0.8rem;
 }
-.term-stdin > summary {
+.term-stdin .field {
   margin: 0;
+}
+.term-stdin .field-label {
+  font-size: 0.74rem;
   color: #9aa4b2;
 }
-.term-stdin[open] > summary {
-  margin-bottom: 6px;
+.sandbox-stdin textarea {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.sandbox-stdin.is-needed textarea {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 @media (max-width: 720px) {

@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 
 import { FENCE_LANG_CHOICES, fileNameFor, languageLabel, sanitizeCodeFileName, specForLang } from '../code-languages';
-import { Badge, Button, copyText } from '../components';
+import { Badge, Button, Modal, copyText } from '../components';
 import { Icon } from '../icons';
 import {
   formatCodeFence,
@@ -43,6 +43,7 @@ function busyLabel(lang: string): string {
 export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
   const sb = useSandboxRun();
   const runnable = isRunnableLanguage(lang);
+  const stdinId = useId();
 
   const run = async (e: Event) => {
     e.stopPropagation();
@@ -79,10 +80,16 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
       <pre class="term-code"><code><HighlightedCode code={code} lang={lang} /></code></pre>
 
       {runnable && sandboxAcceptsStdin(lang) ? (
-        <details class="advanced term-stdin">
-          <summary>Righe da dare in input (stdin)</summary>
-          <SandboxInput id={`term-stdin-${lang}`} value={sb.stdin} onInput={sb.setStdin} disabled={sb.running} />
-        </details>
+        <div class="term-stdin">
+          <SandboxInput
+            id={`term-stdin-${stdinId}`}
+            value={sb.stdin}
+            onInput={sb.setStdin}
+            disabled={sb.running}
+            focusTick={sb.stdinFocusTick}
+            highlight={sb.needsStdin}
+          />
+        </div>
       ) : null}
 
       <SandboxOutput
@@ -173,15 +180,27 @@ export function CodeShareModal({
   };
 
   return (
-    <div class="backdrop" role="dialog" aria-modal="true" aria-label="Condividi codice" onClick={onClose}>
-      <div class="dialog term-dialog" onClick={(e) => e.stopPropagation()}>
-        <div class="row" style={{ justifyContent: 'space-between' }}>
-          <div class="row" style={{ gap: '8px' }}>
-            <Icon name="code" size={18} />
-            <h2 style={{ fontSize: '1.05rem', margin: 0 }}>Condividi codice</h2>
-          </div>
-          <Badge tone="ok">Isolato</Badge>
-        </div>
+    <Modal
+      title="Condividi codice"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Annulla
+          </Button>
+          {!fileMode && isRunnableLanguage(lang) ? (
+            <Button variant="secondary" icon="play" disabled={!code.trim() || sb.running} onClick={() => void testRun()}>
+              {sb.running ? busyLabel(lang) : 'Prova nella sandbox'}
+            </Button>
+          ) : null}
+          <Button variant="primary" icon={fileMode ? 'file' : 'send'} disabled={!code.trim()} onClick={submit}>
+            {fileMode ? 'Invia come file' : 'Invia'}
+          </Button>
+        </>
+      }
+    >
+      <div class="row code-share-top" style={{ justifyContent: 'space-between' }}>
         <div class="code-mode" role="group" aria-label="Come inviare il codice">
           <button
             type="button"
@@ -201,18 +220,20 @@ export function CodeShareModal({
             <Icon name="file" size={15} /> File di codice
           </button>
         </div>
-        <div class="field">
-          <label class="field-label" htmlFor="code-lang">
-            Linguaggio
-          </label>
-          <select id="code-lang" class="input" value={lang} onChange={(e) => changeLang((e.target as HTMLSelectElement).value)}>
-            {FENCE_LANG_CHOICES.map((id) => (
-              <option key={id} value={id}>
-                {sendModeHint(id)}
-              </option>
-            ))}
-          </select>
-        </div>
+        <Badge tone="ok">Isolato</Badge>
+      </div>
+      <div class="field">
+        <label class="field-label" htmlFor="code-lang">
+          Linguaggio
+        </label>
+        <select id="code-lang" class="input" value={lang} onChange={(e) => changeLang((e.target as HTMLSelectElement).value)}>
+          {FENCE_LANG_CHOICES.map((id) => (
+            <option key={id} value={id}>
+              {sendModeHint(id)}
+            </option>
+          ))}
+        </select>
+      </div>
 
         {fileMode ? (
           <div class="field">
@@ -253,7 +274,14 @@ export function CodeShareModal({
         </div>
 
         {!fileMode && isRunnableLanguage(lang) && sandboxAcceptsStdin(lang) ? (
-          <SandboxInput id="code-stdin" value={sb.stdin} onInput={sb.setStdin} disabled={sb.running} />
+          <SandboxInput
+            id="code-stdin"
+            value={sb.stdin}
+            onInput={sb.setStdin}
+            disabled={sb.running}
+            focusTick={sb.stdinFocusTick}
+            highlight={sb.needsStdin}
+          />
         ) : null}
 
         <SandboxOutput
@@ -268,21 +296,6 @@ export function CodeShareModal({
           onPromptCancel={sb.cancelPrompt}
           onClose={sb.dismiss}
         />
-
-        <div class="dialog-actions">
-          <Button variant="ghost" onClick={onClose}>
-            Annulla
-          </Button>
-          {!fileMode && isRunnableLanguage(lang) ? (
-            <Button variant="secondary" icon="play" disabled={!code.trim() || sb.running} onClick={() => void testRun()}>
-              {sb.running ? busyLabel(lang) : 'Prova nella sandbox'}
-            </Button>
-          ) : null}
-          <Button variant="primary" icon={fileMode ? 'file' : 'send'} disabled={!code.trim()} onClick={submit}>
-            {fileMode ? 'Invia come file' : 'Invia'}
-          </Button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
