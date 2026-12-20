@@ -72,9 +72,6 @@ export function AddContact({ initialId }: { initialId?: string }) {
                 <QrCode text={link} size={168} label="Codice QR del tuo invito AnonymX" />
               </div>
               <div class="invite-side stack">
-                <p class="small muted">
-                  Fai inquadrare questo codice o manda il link: chi ti vuole aggiungere arriva alla richiesta di contatto con il tuo ID già compilato.
-                </p>
                 <div class="invite-link" aria-label="Il tuo link d'invito">
                   {link}
                 </div>
@@ -102,18 +99,12 @@ export function AddContact({ initialId }: { initialId?: string }) {
                 Copia ID
               </Button>
             </div>
-            <p class="small muted" style={{ marginTop: '12px' }}>
-              In alternativa al link puoi condividere questo ID: chi lo riceve può mandarti una richiesta di contatto.
-            </p>
           </Card>
 
           <Card>
             <div class="card-title">
               <Icon name="send" size={16} /> Scrivi a qualcuno
             </div>
-            <p class="small muted" style={{ marginBottom: '10px' }}>
-              Inquadra il codice QR dell'altra persona, oppure incolla qui il suo ID o il link d'invito che ti ha mandato.
-            </p>
             <div class="row" style={{ marginBottom: '12px' }}>
               <Button type="button" icon="camera" onClick={() => setScanning(true)}>
                 Scansiona un codice QR
@@ -136,7 +127,6 @@ export function AddContact({ initialId }: { initialId?: string }) {
                 autocomplete="off"
                 autocapitalize="off"
                 error={problem}
-                hint="Maiuscole, spazi e trattini non contano. Va bene anche il link d'invito o il codice QR."
               />
               {known ? (
                 <div class="callout">

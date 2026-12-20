@@ -75,15 +75,6 @@ export function ProfileSettings() {
 
   return (
     <>
-      {guest ? (
-        <div class="callout">
-          <Icon name="info" size={18} />
-          <div>
-            Gli ospiti hanno un nome casuale che non si può cambiare, e nessuna foto o biografia. Per un profilo completo crea un account standard.
-          </div>
-        </div>
-      ) : null}
-
       <Card>
         <div class="card-title">
           <Icon name="user" size={16} /> Come ti vedono
@@ -101,7 +92,6 @@ export function ProfileSettings() {
             maxLength={LIMITS.nameChars}
             disabled={guest}
             onInput={(e) => setName((e.target as HTMLInputElement).value)}
-            hint={guest ? 'Assegnato automaticamente dalla tua chiave.' : 'Puoi cambiarlo quando vuoi.'}
           />
           {!guest ? (
             <TextArea
@@ -131,7 +121,6 @@ export function ProfileSettings() {
               <Avatar id={m.fingerprint} size={64} src={pfp} frame={frame} />
               <div class="grow">
                 <b>Foto profilo</b>
-                <div class="small muted">Quadrata, fino a 30 KB. Con un video puoi creare una GIF animata (fino a 300 KB).</div>
               </div>
               <Button size="sm" busy={busyImage === 'pfp'} onClick={() => pfpInput.current?.click()}>
                 Scegli
@@ -150,7 +139,6 @@ export function ProfileSettings() {
               {banner ? <img class="image-preview-banner" src={banner} alt="" /> : <div class="image-preview-banner" />}
               <div class="grow">
                 <b>Banner</b>
-                <div class="small muted">Largo 3:1, fino a 30 KB. Con un video puoi creare una GIF animata (fino a 300 KB).</div>
               </div>
               <Button size="sm" busy={busyImage === 'banner'} onClick={() => bannerInput.current?.click()}>
                 Scegli
@@ -169,7 +157,6 @@ export function ProfileSettings() {
               <Avatar id={m.fingerprint} size={64} frame={frame} />
               <div class="grow">
                 <b>Cornice profilo</b>
-                <div class="small muted">50 cornici statiche e 50 animate.</div>
               </div>
               <Button size="sm" onClick={() => setPickingFrame(true)}>
                 {frame ? 'Cambia' : 'Scegli'}
@@ -181,9 +168,6 @@ export function ProfileSettings() {
               ) : null}
             </div>
           </div>
-          <p class="small muted" style={{ marginTop: '12px' }}>
-            I metadati (posizione, data) vengono rimossi automaticamente. Foto, banner e cornice sono visibili solo agli Amici reciproci.
-          </p>
         </Card>
       ) : null}
 

@@ -119,19 +119,10 @@ export function SecuritySettings() {
   if (guest) {
     return (
       <>
-        <div class="callout">
-          <Icon name="info" size={18} />
-          <div>
-            Gli account ospite non salvano nulla sul dispositivo: tutto sparisce quando chiudi la scheda.
-          </div>
-        </div>
         <Card>
           <div class="card-title">
             <Icon name="key" size={16} /> Token ospite
           </div>
-          <p class="small muted" style={{ marginBottom: '12px' }}>
-            Serve a rientrare con la stessa identità. Mostrarlo qui non lo invia a nessuno.
-          </p>
           <Button icon="eye" onClick={() => setShowToken(true)}>
             Mostra il token
           </Button>
@@ -159,9 +150,6 @@ export function SecuritySettings() {
               { value: 90, label: '90 giorni', disabled: days === null },
             ]}
           />
-          <p class="small muted">
-            Elimina account e chat se non apri l'app per questo periodo. La cancellazione avviene alla prima riapertura dopo la scadenza.
-          </p>
         </div>
       </Card>
 
@@ -169,9 +157,6 @@ export function SecuritySettings() {
         <div class="card-title">
           <Icon name="lock" size={16} /> Password
         </div>
-        <p class="small muted" style={{ marginBottom: '12px' }}>
-          Protegge i dati su questo dispositivo. Se la dimentichi non si può recuperare.
-        </p>
         <Button icon="key" onClick={() => setChanging(true)}>
           Cambia password
         </Button>
@@ -181,9 +166,6 @@ export function SecuritySettings() {
         <div class="card-title danger-text">
           <Icon name="trash" size={16} /> Zona pericolosa
         </div>
-        <p class="small muted" style={{ marginBottom: '12px' }}>
-          Elimina l'account da questo dispositivo: chiavi, contatti e messaggi. I tuoi contatti non vengono avvisati.
-        </p>
         <Button variant="danger" icon="trash" onClick={() => void deleteAccount()}>
           Elimina account
         </Button>

@@ -55,7 +55,7 @@ export function Disclaimer() {
           ))}
         </div>
 
-        <Switch checked={understood} onChange={setUnderstood} label={t('disclaimer.understood')} description={t('disclaimer.understoodDesc')} />
+        <Switch checked={understood} onChange={setUnderstood} label={t('disclaimer.understood')} />
         <Button variant="primary" block disabled={!understood} onClick={acceptDisclaimer}>
           {t('disclaimer.accept')}
         </Button>

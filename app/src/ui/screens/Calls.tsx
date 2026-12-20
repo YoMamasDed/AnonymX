@@ -120,7 +120,6 @@ export function IncomingCall() {
       <div class="call-hero">
         <ContactAvatar contact={contact} size={96} />
         <div class="hero-name">{contactName(contact)}</div>
-        <p class="small muted">Chiamata vocale. Il microfono si accende solo se rispondi.</p>
         <p class="small muted">{routeNote(contact)}</p>
       </div>
     </Modal>

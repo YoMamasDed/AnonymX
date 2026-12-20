@@ -139,7 +139,6 @@ export function LanguagePicker() {
             <div class="brand-name">
               Anonym<b>X</b>
             </div>
-            <p class="tagline">{translate(selected, 'lang.changeAnytime')}</p>
           </div>
         </div>
 
@@ -181,7 +180,7 @@ export function LanguageSettings() {
       <div class="callout">
         <Icon name="globe" size={18} />
         <div>
-          <strong>{current.native}</strong> ({current.english} · <code>{current.code}</code>). {translate(current.code, 'lang.changeAnytime')}
+          <strong>{current.native}</strong> ({current.english} · <code>{current.code}</code>)
         </div>
       </div>
       <LanguageSelectorBody selected={current.code} onSelect={pick} />

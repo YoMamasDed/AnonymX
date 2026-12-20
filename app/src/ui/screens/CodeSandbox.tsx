@@ -175,12 +175,6 @@ export function CodeShareModal({
           </div>
           <Badge tone="ok">Isolato</Badge>
         </div>
-        <p class="small muted">
-          Il codice non esce mai in chiaro e non viene eseguito qui. Come messaggio apre un riquadro colorato: JavaScript, TypeScript, C++, Python e JSON
-          vengono compilati, interpretati o controllati nella sandbox isolata del browser, senza rete né accesso al dispositivo, e anche la Shell gira
-          in una sandbox chiusa; come file arriva come allegato e chi lo riceve lo legge nel visualizzatore.
-        </p>
-
         <div class="code-mode" role="group" aria-label="Come inviare il codice">
           <button
             type="button"
@@ -200,14 +194,6 @@ export function CodeShareModal({
             <Icon name="file" size={15} /> File di codice
           </button>
         </div>
-        {!canFile ? (
-          <p class="small muted">
-            {onSendFile
-              ? 'Per inviare il codice come file serve il livello «Amico Fidato» con questo contatto, deciso da lui.'
-              : 'Qui puoi condividere il codice solo come messaggio.'}
-          </p>
-        ) : null}
-
         <div class="field">
           <label class="field-label" htmlFor="code-lang">
             Linguaggio
@@ -240,9 +226,6 @@ export function CodeShareModal({
                 setFileTouched(true);
               }}
             />
-            <p class="small muted">
-              Arriva come allegato «{effectiveName}».
-            </p>
           </div>
         ) : null}
 

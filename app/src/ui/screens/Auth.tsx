@@ -67,7 +67,6 @@ function ServerField() {
           onInput={(e) => setValue((e.target as HTMLInputElement).value)}
           onBlur={commit}
           error={problem}
-          hint="Il server inoltra i messaggi senza leggerli né salvarli."
           spellcheck={false}
           autocomplete="off"
           autocapitalize="off"
@@ -133,13 +132,11 @@ function LoginForm() {
         checked={rememberOnDevice}
         onChange={setRememberOnDevice}
         label={t('auth.rememberDevice')}
-        description={t('auth.rememberDeviceDesc')}
       />
       <Switch
         checked={remember}
         onChange={setRemember}
         label={t('auth.rememberUser')}
-        description={t('auth.rememberUserDesc')}
       />
       <Busy progress={progress} label="Sblocco dell'archivio cifrato…" />
       <Button type="submit" variant="primary" block busy={progress !== null} disabled={username.trim() === '' || password === ''}>
@@ -182,7 +179,6 @@ function CreateForm() {
         label={t('auth.username')}
         value={username}
         onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
-        hint="Usato solo per sbloccare l'app su questo dispositivo. Gli altri ti trovano con il tuo ID."
         autocomplete="username"
         autocapitalize="off"
         autocorrect="off"
@@ -193,7 +189,6 @@ function CreateForm() {
         label={t('auth.displayName')}
         value={displayName}
         onInput={(e) => setDisplayName((e.target as HTMLInputElement).value)}
-        hint="Quello che vedono i tuoi contatti. Puoi cambiarlo quando vuoi."
         maxLength={40}
         autocomplete="off"
         disabled={progress !== null}
@@ -206,7 +201,6 @@ function CreateForm() {
         onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
         autocomplete="new-password"
         error={password !== '' ? (problems.find((p) => p.startsWith('La password')) ?? null) : null}
-        hint="Almeno 10 caratteri. Meglio una frase lunga."
         disabled={progress !== null}
       />
       {password !== '' ? (
@@ -251,7 +245,6 @@ function CreateForm() {
         checked={rememberOnDevice}
         onChange={setRememberOnDevice}
         label={t('auth.rememberDevice')}
-        description={t('auth.rememberDeviceDesc')}
       />
       <Switch checked={understood} onChange={setUnderstood} label="Ho capito, ricorderò la password" />
       {error ? (
@@ -285,10 +278,6 @@ function GuestForm() {
 
   return (
     <div class="form">
-      <div class="callout">
-        <Icon name="info" size={18} />
-        <div>{t('auth.guestCallout')}</div>
-      </div>
       <Button variant="primary" block busy={busy} onClick={() => void enter()}>
         {t('auth.guestBtn')}
       </Button>
@@ -306,7 +295,6 @@ function GuestForm() {
             autocapitalize="off"
             rows={3}
             error={error}
-            hint="Con o senza trattini e spazi."
           />
           <Button block busy={busy} disabled={token.trim() === ''} onClick={() => void enter(token)}>
             Rientra con il token

@@ -29,13 +29,11 @@ export function PrivacySettings() {
             checked={s.acceptRequests}
             onChange={(v) => void attempt(() => m.setSettings({ acceptRequests: v }))}
             label="Accetta nuove richieste di contatto"
-            description="Se spento, le richieste di chi non conosci vengono ignorate senza avvisi."
           />
           <Switch
             checked={s.acceptsGuests}
             onChange={(v) => void attempt(() => m.setSettings({ acceptsGuests: v }))}
             label="Accetta account ospite"
-            description="Se spento, blocca messaggi e richieste dagli ospiti."
           />
         </div>
       </Card>
@@ -50,17 +48,12 @@ export function PrivacySettings() {
               checked={s.autoDownload}
               onChange={(v) => void attempt(() => m.setSettings({ autoDownload: v }))}
               label="Scarica da solo foto e note vocali"
-              description="Fino a 4 MB dagli Amici. Se spento, scarichi solo quando tocchi l'allegato."
             />
             <Switch
               checked={s.useTurnRelay}
               onChange={(v) => void attempt(() => m.setSettings({ useTurnRelay: v }))}
               label="Nascondi il tuo IP con un relay"
-              description="Se acceso, foto, video e chiamate con gli Amici passano da un server relay (se disponibile) invece che direttamente."
             />
-            <p class="small muted">
-              Di default allegati e chiamate vanno direttamente da dispositivo a dispositivo, senza passare da server relay. Per inviare o chiamare serve l'app aperta da entrambi i lati.
-            </p>
           </div>
         </Card>
       ) : null}
@@ -80,9 +73,6 @@ export function PrivacySettings() {
               { value: 'blur', label: 'Anche senza focus' },
             ]}
           />
-          <p class="small muted">
-            Nasconde le chat quando cambi app o passi a un'altra finestra.
-          </p>
           <div class="callout callout-warn">
             <Icon name="alert" size={18} />
             <div>
@@ -102,7 +92,6 @@ export function PrivacySettings() {
               checked={autoLockMinutes.value > 0}
               onChange={setAutoLockEnabled}
               label="Blocco automatico"
-              description="Se acceso, dopo il tempo scelto in secondo piano l'app esce e richiede di nuovo la password. Se spento, la sessione resta aperta finché non esci tu."
             />
             {autoLockMinutes.value > 0 ? (
               <Segmented<number>
@@ -117,11 +106,6 @@ export function PrivacySettings() {
                 ]}
               />
             ) : null}
-            <p class="small muted">
-              {autoLockMinutes.value > 0
-                ? 'Il timer parte quando l’app va in secondo piano; se torni prima del tempo scelto non serve rifare l’accesso.'
-                : 'Il blocco automatico è spento: nessun logout da solo. Puoi riattivarlo quando vuoi e riprende il tempo che avevi scelto.'}
-            </p>
           </div>
         </Card>
       ) : null}

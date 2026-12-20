@@ -1948,6 +1948,9 @@ button.list-item:hover:not(:disabled) {
   font-size: 0.74rem;
   color: var(--muted);
 }
+.lang-chip.is-active .lang-chip-en {
+  color: color-mix(in srgb, var(--text) 78%, var(--surface-2));
+}
 .lang-list {
   display: flex;
   flex-direction: column;

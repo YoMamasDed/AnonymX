@@ -77,7 +77,6 @@ function InstallSummary({ parsed, replacing }: { parsed: ParsedPlugin; replacing
       </dl>
       {m.description ? <p class="small">{m.description}</p> : null}
       <Capabilities parsed={parsed} />
-      {m.kind === 'filter' ? <p class="small muted">Confronta l'impronta con quella pubblicata dall'autore: se non coincide, non è lo stesso plugin.</p> : null}
       {replacing ? (
         <p class="small">
           <b>Sostituisce</b> la versione {replacing.version} già installata
@@ -229,7 +228,6 @@ function Tester() {
             </div>
           </dl>
         ) : null}
-        <p class="small muted">La prova non invia nulla a nessuno.</p>
       </div>
     </Card>
   );
@@ -301,9 +299,6 @@ export function PluginsSettings() {
           <p>
             I file <span class="mono">.axplugin</span> aggiungono <b>temi</b> o <b>filtri di testo</b> e girano solo sul tuo dispositivo, senza accesso alla rete né ai contatti.
           </p>
-          <p class="muted">
-            Installa solo plugin di cui ti fidi. Se un filtro in uscita va in errore, l'invio resta fermo finché non lo spegni.
-          </p>
         </div>
       </Card>
 
@@ -371,9 +366,6 @@ export function PluginsSettings() {
               Leggi e installa
             </Button>
           </div>
-          <p class="small muted">
-            Prima di installare vedrai cosa fa il plugin e la sua impronta. Al massimo {PLUGIN_LIMITS.maxInstalled} plugin, ciascuno fino a {PLUGIN_LIMITS.wasmBytes / 1024} KiB.
-          </p>
         </div>
       </Card>
 

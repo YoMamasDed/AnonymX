@@ -141,9 +141,6 @@ export function AppearanceSettings() {
           <Icon name="download" size={16} /> Esporta e importa
         </div>
         <div class="form">
-          <p class="small muted">
-            Copia il codice qui sotto per condividere il tema, oppure incollane uno per applicarlo.
-          </p>
           <TextArea class="code" label="Tema attuale" readOnly value={json} rows={9} spellcheck={false} />
           <div class="row">
             <Button icon="copy" onClick={async () => notify((await copyText(json)) ? 'Tema copiato.' : 'Impossibile copiare.', 'info', 2500)}>

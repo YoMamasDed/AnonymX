@@ -389,7 +389,6 @@ export function GroupInfo({ id }: { id: string }) {
                 checked={g.muted}
                 onChange={(v) => void attempt(() => engine().setGroupMuted(id, v))}
                 label="Silenzia gruppo"
-                description="I messaggi continuano ad arrivare, ma non aumentano il contatore globale."
               />
               <Button variant="danger" onClick={handleLeave}>
                 <Icon name="logout" size={16} /> Esci dal gruppo

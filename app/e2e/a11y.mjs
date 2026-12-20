@@ -55,6 +55,7 @@ try {
   await check(p, 'aggiungi contatto');
   await p.getByRole('button', { name: 'Aggiungi un contatto' }).click();
   await sendRequest(p, bobId, 'Ciao!');
+  await sleep(400);
   await check(p, 'richieste (inviata)');
   await bob.page.getByRole('button', { name: 'Richieste di contatto (1)' }).waitFor({ timeout: 20000 });
   await openRequests(bob.page);

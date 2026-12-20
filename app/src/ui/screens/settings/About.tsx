@@ -35,6 +35,7 @@ function AppCard() {
     });
     if (yes) applyUpdate();
   };
+  if (!installed.value && !installPrompt.value && !waiting) return null;
   return (
     <Card>
       <div class="card-title">
@@ -45,19 +46,13 @@ function AppCard() {
           <p class="small muted">Stai usando l'app installata su questo dispositivo.</p>
         ) : installPrompt.value ? (
           <>
-            <p class="small muted">Installala per aprirla come una vera app, con la sua finestra e la sua icona, anche senza rete.</p>
             <div class="row">
               <Button icon="download" variant="primary" onClick={() => void promptInstall().then((r) => r === 'accepted' && notify('AnonymX è stata installata.', 'ok'))}>
                 Installa AnonymX
               </Button>
             </div>
           </>
-        ) : (
-          <p class="small muted">
-            Per installarla: in Chrome o Edge apri il menu e scegli «Installa AnonymX» (PC) oppure «Installa app» (Android). Se la voce non compare, l'app è già installata o il
-            browser non la offre per questo indirizzo.
-          </p>
-        )}
+        ) : null}
         {waiting ? (
           <div class="callout">
             <Icon name="refresh" size={18} />

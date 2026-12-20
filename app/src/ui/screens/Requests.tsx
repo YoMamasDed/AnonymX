@@ -39,7 +39,6 @@ function Incoming({ r }: { r: IncomingRequest }) {
         ) : null}
       </div>
       {r.text ? <div class="req-text">{r.text}</div> : <p class="small muted">Nessun messaggio allegato.</p>}
-      {r.kind === 'guest' ? <p class="small muted">Gli ospiti restano sempre al livello «Sconosciuto»: solo testo, in entrambe le direzioni.</p> : null}
       <div class="req-actions">
         <Button variant="primary" icon="check" onClick={() => void accept()}>
           Accetta
@@ -66,7 +65,7 @@ function Outgoing({ r }: { r: OutgoingRequest }) {
           A impronta {idTail(r.to)} {r.resync ? <Badge tone="accent">Ri-sincronizzazione</Badge> : null}
         </span>
         <span class="list-item-sub truncate">{r.text || 'Senza messaggio'}</span>
-        <span class="list-item-sub">Inviata {relative(r.createdAt)}. Parte quando l'altro è online.</span>
+        <span class="list-item-sub">Inviata {relative(r.createdAt)}.</span>
       </div>
       <div class="list-item-end">
         <Button size="sm" variant="ghost" onClick={() => void attempt(() => engine().cancelRequest(r.reqId))}>
@@ -86,13 +85,6 @@ export function Requests() {
       <PageBar title="Richieste di contatto" onBack={() => navigate({ name: 'chats' })} />
       <div class="page" tabIndex={0}>
         <div class="page-inner">
-          <div class="callout">
-            <Icon name="eyeOff" size={18} />
-            <div>
-              Vedi solo nome e messaggio finché non accetti. Ignorare o bloccare non avvisa chi ti scrive.
-            </div>
-          </div>
-
           <div class="section-title">Ricevute{inc.length > 0 ? ` (${inc.length})` : ''}</div>
           {inc.length === 0 ? (
             <Card>
@@ -147,7 +139,6 @@ export function Requests() {
                     </div>
                     <div class="list-item-text">
                       <span class="list-item-title mono">{idTail(fp)}</span>
-                      <span class="list-item-sub">Le sue richieste vengono scartate in silenzio.</span>
                     </div>
                     <div class="list-item-end">
                       <Button size="sm" variant="ghost" onClick={() => void attempt(() => engine().unblockFingerprint(fp))}>

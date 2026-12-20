@@ -70,7 +70,7 @@ function Menu() {
                 </span>
                 <span class="list-item-text">
                   <span class="list-item-title">{t(sec.titleKey)}</span>
-                  <span class="list-item-sub">{sec.id === 'language' ? `${currentLang.native} · ${t('settings.languageSub')}` : t(sec.subKey)}</span>
+                  {sec.id === 'language' ? <span class="list-item-sub">{currentLang.native}</span> : null}
                 </span>
                 <span class="list-item-end">
                   <Icon name="chevron" size={18} />

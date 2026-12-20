@@ -9,7 +9,7 @@ import { useContactImage } from '../hooks';
 import { Icon } from '../icons';
 import { QrCode, QrScanner, appInviteLink } from '../qr';
 import { ContactAvatar, LevelBadge } from '../parts';
-import { attempt, contactName, contacts, engine, navigate, notify, ownSettings, session } from '../state';
+import { attempt, contactName, contacts, engine, navigate, notify, session } from '../state';
 
 const CAPS: Array<{ cap: Capability; label: string }> = [
   { cap: 'text', label: 'Testo' },
@@ -18,17 +18,6 @@ const CAPS: Array<{ cap: Capability; label: string }> = [
   { cap: 'voiceCall', label: 'Chiamate vocali' },
   { cap: 'files', label: 'File e documenti' },
 ];
-
-const LEVEL_TEXT: Record<Level, string> = {
-  unknown: 'Può scriverti solo testo. Non vede la tua foto profilo e non può chiamarti.',
-  friend: 'Può inviarti foto, note vocali e video, chiamarti con la voce e vedere la tua foto profilo e il banner.',
-  trusted: 'Come Amico, e in più può inviarti file e documenti non compressi. Richiede il confronto del numero di sicurezza.',
-};
-
-function routeText(level: Level, useRelay: boolean): string {
-  if (!useRelay || level === 'trusted') return 'Chiamate e allegati vanno direttamente tra i due dispositivi.';
-  return 'Chiamate e allegati passano dal server relay per nascondere il tuo IP.';
-}
 
 export function ContactInfo({ id }: { id: string }) {
   const c = contacts.value.find((x) => x.id === id);
@@ -47,7 +36,6 @@ export function ContactInfo({ id }: { id: string }) {
   const m = engine();
   const name = contactName(c);
   const safety = m.safetyNumberFor(id);
-  const guest = c.kind === 'guest';
   const blocked = c.state === 'blocked';
 
   const confirmVerify = async () => {
@@ -114,7 +102,6 @@ export function ContactInfo({ id }: { id: string }) {
     const r = canSetLevel(level, c.verified, c.kind);
     return r.ok ? null : (r.reason ?? null);
   };
-  const reason = levelReason('trusted') ?? levelReason('friend');
   const pending = c.pendingLevel;
 
   const changeLevel = async (level: Level) => {
@@ -189,9 +176,6 @@ export function ContactInfo({ id }: { id: string }) {
                 Salva
               </Button>
             </form>
-            <p class="small muted" style={{ marginTop: '8px' }}>
-              Lo vedi solo tu.
-            </p>
           </Card>
 
           <Card>
@@ -242,9 +226,6 @@ export function ContactInfo({ id }: { id: string }) {
                   </div>
                 </div>
               ) : null}
-              <div class="level-note">
-                <b>{LEVEL_LABEL[c.levelIGive]}.</b> {guest ? 'Gli ospiti restano sempre al livello Sconosciuto: solo testo, in entrambe le direzioni.' : LEVEL_TEXT[c.levelIGive]}
-              </div>
               <div class="caps" aria-label="Cosa gli consenti">
                 {CAPS.map(({ cap, label }) => (
                   <span key={cap} class={`cap${allowed(cap, c.levelIGive, c.kind, selfKind) ? ' is-on' : ''}`}>
@@ -252,12 +233,6 @@ export function ContactInfo({ id }: { id: string }) {
                   </span>
                 ))}
               </div>
-              {reason && !guest ? <p class="small muted">{reason}</p> : null}
-              {!guest ? <p class="small muted">{routeText(c.levelIGive, ownSettings.value?.useTurnRelay ?? false)}</p> : null}
-              <p class="small muted">
-                Scegli cosa <b>ricevi</b> da {name}. Per salire di livello serve che anche {name} accetti la richiesta; per scendere basta la tua scelta. Lui ha impostato per te:{' '}
-                {guest ? 'solo testo' : LEVEL_LABEL[c.levelTheyGive]}.
-              </p>
             </div>
           </Card>
 
@@ -272,10 +247,6 @@ export function ContactInfo({ id }: { id: string }) {
                 ))}
               </div>
             ) : null}
-            <p class="small muted" style={{ margin: '10px 0' }}>
-              Confrontalo con {name} di persona o a voce, oppure inquadra il suo codice QR: se corrisponde alla chiave di questa chat, puoi
-              segnarla come verificata.
-            </p>
             <div class="row" style={{ margin: '10px 0', flexWrap: 'wrap' }}>
               <Button type="button" icon="camera" onClick={() => setScanning(true)}>
                 Inquadra il codice di {name}
@@ -288,7 +259,6 @@ export function ContactInfo({ id }: { id: string }) {
               checked={c.verified}
               onChange={(v) => void attempt(() => m.setVerified(id, v))}
               label="Ho confrontato il numero"
-              description={c.verified ? 'Se lo togli, il livello Amico Fidato decade.' : 'Sblocca la possibilità di impostare l\'Amico Fidato.'}
             />
           </Card>
 
@@ -299,7 +269,6 @@ export function ContactInfo({ id }: { id: string }) {
               </span>
               <span class="list-item-text">
                 <span class="list-item-title">Cancella la chat per entrambi</span>
-                <span class="list-item-sub">Serve la conferma dell'altra persona.</span>
               </span>
               <Icon name="chevron" size={18} />
             </button>
@@ -309,7 +278,6 @@ export function ContactInfo({ id }: { id: string }) {
               </span>
               <span class="list-item-text">
                 <span class="list-item-title">Ripristina la connessione cifrata</span>
-                <span class="list-item-sub">Se i messaggi non si decifrano più.</span>
               </span>
               <Icon name="chevron" size={18} />
             </button>
@@ -323,7 +291,6 @@ export function ContactInfo({ id }: { id: string }) {
               </span>
               <span class="list-item-text">
                 <span class="list-item-title">{blocked ? 'Sblocca contatto' : 'Blocca contatto'}</span>
-                <span class="list-item-sub">{blocked ? 'Tornerai a ricevere i suoi messaggi.' : 'Smetti di ricevere e di inviare. Lui non viene avvisato.'}</span>
               </span>
               <Icon name="chevron" size={18} />
             </button>
@@ -333,7 +300,6 @@ export function ContactInfo({ id }: { id: string }) {
               </span>
               <span class="list-item-text">
                 <span class="list-item-title">Elimina contatto</span>
-                <span class="list-item-sub">Via chat, immagini e chiavi da questo dispositivo.</span>
               </span>
             </button>
           </div>
@@ -353,10 +319,6 @@ export function ContactInfo({ id }: { id: string }) {
             <div class="qr-box">
               <QrCode text={appInviteLink(m.userId)} size={220} label="Il tuo codice QR AnonymX" />
             </div>
-            <p class="small muted" style={{ textAlign: 'center', margin: 0 }}>
-              Fai inquadrare questo codice a <strong>{name}</strong> dalla scheda contatto: se corrisponde alla tua chiave, la chat risulterà
-              verificata anche per lui.
-            </p>
           </div>
         </Modal>
       ) : null}

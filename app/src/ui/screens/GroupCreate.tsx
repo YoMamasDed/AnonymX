@@ -148,7 +148,6 @@ export function GroupCreate() {
               <div class="row" style={{ justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ fontWeight: 500 }}>#generale</div>
-                  <div class="small muted">Chat principale aperta a tutti i membri.</div>
                 </div>
                 <Badge tone="accent">Sempre attivo</Badge>
               </div>
@@ -156,13 +155,11 @@ export function GroupCreate() {
                 checked={includeAnnouncements}
                 onChange={setIncludeAnnouncements}
                 label="#annunci"
-                description="Canale in sola lettura per comunicazioni importanti (scrivono solo admin e proprietario)."
               />
               <Switch
                 checked={includeIdeas}
                 onChange={setIncludeIdeas}
                 label="#idee"
-                description="Spazio dedicato a proposte, discussioni e sondaggi."
               />
             </div>
           </Card>
