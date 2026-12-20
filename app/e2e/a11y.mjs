@@ -72,7 +72,7 @@ try {
   await p.getByRole('button', { name: /Scheda del contatto/ }).first().click();
   await sleep(300);
   await check(p, 'scheda contatto');
-  for (const s of ['menu', 'profile', 'privacy', 'security', 'appearance', 'plugins', 'about']) {
+  for (const s of ['menu', 'profile', 'privacy', 'security', 'devices', 'appearance', 'plugins', 'about']) {
     await go(p, s === 'menu' ? '#/settings' : `#/settings/${s}`);
     await sleep(250);
     await check(p, `impostazioni/${s}`);

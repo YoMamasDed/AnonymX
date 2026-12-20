@@ -144,7 +144,73 @@ function isNoneOrErr(v) {
 
 function rustGlobals(api) {
   const some = (v) => ({ __some: true, v });
+  const ok = (v) => ({ __ok: true, v: v === undefined ? null : v });
+  const writeBytes = (data) => {
+    if (data instanceof Uint8Array) {
+      let s = '';
+      for (let i = 0; i < data.length; i++) s += String.fromCharCode(data[i]);
+      api.write(s);
+    } else if (Array.isArray(data)) {
+      api.write(data.map((b) => String.fromCharCode(Number(b) || 0)).join(''));
+    } else {
+      api.write(String(data));
+    }
+  };
+  const stdout = {
+    write_all(data) {
+      writeBytes(data);
+      return ok(null);
+    },
+    write(data) {
+      const s = String(data);
+      api.write(s);
+      return ok(data instanceof Uint8Array || Array.isArray(data) ? data.length : s.length);
+    },
+    flush() {
+      api.flush();
+      return ok(null);
+    },
+    lock() {
+      return stdout;
+    },
+  };
+  const stderr = { ...stdout, lock: () => stderr };
+  const stdin = {
+    lock() {
+      return stdin;
+    },
+    lines() {
+      const out = [];
+      for (;;) {
+        try {
+          out.push(ok(api.readLineSync()));
+        } catch {
+          break;
+        }
+      }
+      return out;
+    },
+  };
   return {
+    __io: (kind) => (kind === 'stdout' ? stdout : kind === 'stderr' ? stderr : stdin),
+    __ioReadLine: (set, cur) => {
+      const line = String(api.readLineSync()) + '\n';
+      set(String(cur) + line);
+      return ok(line.length);
+    },
+    __ioReadToString: (set, cur) => {
+      const parts = [];
+      for (;;) {
+        try {
+          parts.push(String(api.readLineSync()));
+        } catch {
+          break;
+        }
+      }
+      const text = parts.join('\n');
+      set(String(cur) + text);
+      return ok(text.length);
+    },
     __rfmt: formatRust,
     __rdisp: display,
     __rdbg: debug,
@@ -784,9 +850,48 @@ function parseIfExpr(c) {
   return { c: `(() => { let __r; ${code} return __r; })()`, t: 'any' };
 }
 
+const IO_PATHS = {
+  'io::stdin': 'stdin',
+  'std::io::stdin': 'stdin',
+  'io::stdout': 'stdout',
+  'std::io::stdout': 'stdout',
+  'io::stderr': 'stderr',
+  'std::io::stderr': 'stderr',
+};
+
+function ioHandle(c, tok) {
+  if (tok.v !== 'io' && tok.v !== 'std') return null;
+  const toks = c.toks;
+  let i = c.p;
+  const segs = [];
+  while (toks[i] && toks[i].t === 'id') {
+    segs.push(toks[i].v);
+    if (segs.length === 3 && segs[0] === 'std' && segs[1] === 'collections') {
+      i++;
+      break;
+    }
+    if (toks[i + 1] && toks[i + 1].v === '::' && toks[i + 2] && toks[i + 2].t === 'id') i += 2;
+    else {
+      i++;
+      break;
+    }
+  }
+  if (segs.length === 3 && segs[0] === 'std' && segs[1] === 'collections' && TYPE_CTORS.has(segs[2]) && segs[2] !== 'Self') {
+    while (c.p < i) c.advance();
+    return { kind: 'type', name: segs[2], typeName: segs[2], c: segs[2] };
+  }
+  const kind = IO_PATHS[segs.join('::')];
+  if (!kind) return null;
+  while (c.p < i) c.advance();
+  const code = `__io(${JSON.stringify(kind)})`;
+  return { kind: 'ns', name: kind, c: code, resolve: () => ({ c: code, t: 'any' }) };
+}
+
 function parseSpecialPrimary(tok) {
   const c = this;
   const v = tok.v;
+  const handle = ioHandle(c, tok);
+  if (handle) return handle;
   if (v === 'match') return parseMatch(c);
   if (v === 'if') return parseIfExpr(c);
   if (v === 'Some' || v === 'Ok' || v === 'Err') {
@@ -851,6 +956,8 @@ const methods = {
   push: (b, args) => ({ c: `${b.c}.push(${args[0].c})`, t: 'void' }),
   push_str: (b, args) => ({ c: `(${b.c} = __concat(${b.c}, ${args[0].c}))`, t: 'void' }),
   pop: (b) => ({ c: `${b.c}.pop()`, t: 'any' }),
+  read_line: (b, args) => ({ c: `__ioReadLine((__v) => { ${args[0].c} = __v; }, ${args[0].c})`, t: 'any' }),
+  read_to_string: (b, args) => ({ c: `__ioReadToString((__v) => { ${args[0].c} = __v; }, ${args[0].c})`, t: 'any' }),
   insert: (b, args) => ({ c: `__insert(${b.c}, ${args[0].c}, ${args[1].c})`, t: 'void' }),
   remove: (b, args) => ({ c: `__remove(${b.c}, ${args[0].c})`, t: 'any' }),
   get: (b, args) => ({ c: `__get(${b.c}, ${args[0].c})`, t: 'any' }),

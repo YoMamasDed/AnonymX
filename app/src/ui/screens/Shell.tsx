@@ -39,6 +39,8 @@ function Content({ r }: { r: Route }) {
       return <Requests />;
     case 'add':
       return <AddContact key={r.id ?? ''} initialId={r.id} />;
+    case 'link':
+      return <Placeholder />;
     case 'settings':
       return <Settings section={r.section} />;
   }

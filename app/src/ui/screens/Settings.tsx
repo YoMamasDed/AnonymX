@@ -7,6 +7,7 @@ import { engine, language, navigate, ownProfile, session, signOut, t, type Setti
 import { LanguageSettings } from './LanguagePicker';
 import { AboutSettings } from './settings/About';
 import { AppearanceSettings } from './settings/Appearance';
+import { DevicesSettings } from './settings/Devices';
 import { PluginsSettings } from './settings/Plugins';
 import { PrivacySettings } from './settings/Privacy';
 import { ProfileSettings } from './settings/Profile';
@@ -16,6 +17,7 @@ const SECTIONS: Array<{ id: Exclude<SettingsSection, 'menu'>; titleKey: I18nKey;
   { id: 'profile', titleKey: 'settings.profile', subKey: 'settings.profileSub', icon: 'user' },
   { id: 'privacy', titleKey: 'settings.privacy', subKey: 'settings.privacySub', icon: 'eyeOff' },
   { id: 'security', titleKey: 'settings.security', subKey: 'settings.securitySub', icon: 'lock' },
+  { id: 'devices', titleKey: 'settings.devices', subKey: 'settings.devicesSub', icon: 'cpu' },
   { id: 'appearance', titleKey: 'settings.appearance', subKey: 'settings.appearanceSub', icon: 'palette' },
   { id: 'language', titleKey: 'settings.language', subKey: 'settings.languageSub', icon: 'globe' },
   { id: 'plugins', titleKey: 'settings.plugins', subKey: 'settings.pluginsSub', icon: 'box' },
@@ -98,6 +100,7 @@ function Section({ section }: { section: Exclude<SettingsSection, 'menu'> }) {
           {section === 'profile' ? <ProfileSettings /> : null}
           {section === 'privacy' ? <PrivacySettings /> : null}
           {section === 'security' ? <SecuritySettings /> : null}
+          {section === 'devices' ? <DevicesSettings /> : null}
           {section === 'appearance' ? <AppearanceSettings /> : null}
           {section === 'language' ? <LanguageSettings /> : null}
           {section === 'plugins' ? <PluginsSettings /> : null}

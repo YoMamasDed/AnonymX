@@ -173,6 +173,15 @@ export function isRunnableLanguage(lang: string): boolean {
   return closedSandboxLang(lang) !== null || isShellLanguage(lang);
 }
 
+const NO_STDIN_LANGS = new Set<string>(['markdown', 'css', 'html', 'yaml', 'toml']);
+
+export function sandboxAcceptsStdin(lang: string): boolean {
+  const kind = closedSandboxLang(lang);
+  if (kind === null) return false;
+  if (kind === 'cpp') return true;
+  return (EXTRA_SANDBOX_LANGS as readonly string[]).includes(kind) && !NO_STDIN_LANGS.has(kind);
+}
+
 export function sandboxHeadline(res: SandboxResult, lang: string): string {
   if (res.timedOut) return 'Tempo scaduto';
   if (isJsonLanguage(lang)) return res.ok ? 'JSON valido' : 'JSON non valido';

@@ -10,8 +10,9 @@ import {
   isJsonLanguage,
   isRunnableLanguage,
   parseMessageSegments,
+  sandboxAcceptsStdin,
 } from '../sandbox';
-import { SandboxOutput, useSandboxRun } from '../sandbox-view';
+import { SandboxInput, SandboxOutput, useSandboxRun } from '../sandbox-view';
 import { notify } from '../state';
 import { HighlightedCode } from './CodeViewer';
 
@@ -76,6 +77,13 @@ export function TerminalBlock({ lang, code }: { lang: string; code: string }) {
       </div>
 
       <pre class="term-code"><code><HighlightedCode code={code} lang={lang} /></code></pre>
+
+      {runnable && sandboxAcceptsStdin(lang) ? (
+        <details class="advanced term-stdin">
+          <summary>Righe da dare in input (stdin)</summary>
+          <SandboxInput id={`term-stdin-${lang}`} value={sb.stdin} onInput={sb.setStdin} disabled={sb.running} />
+        </details>
+      ) : null}
 
       <SandboxOutput
         result={sb.output}
@@ -244,6 +252,9 @@ export function CodeShareModal({
           />
         </div>
 
+        {!fileMode && isRunnableLanguage(lang) && sandboxAcceptsStdin(lang) ? (
+          <SandboxInput id="code-stdin" value={sb.stdin} onInput={sb.setStdin} disabled={sb.running} />
+        ) : null}
 
         <SandboxOutput
           result={sb.output}

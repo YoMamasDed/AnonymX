@@ -1,4 +1,4 @@
-export type SettingsSection = 'menu' | 'profile' | 'privacy' | 'security' | 'appearance' | 'language' | 'plugins' | 'about';
+export type SettingsSection = 'menu' | 'profile' | 'privacy' | 'security' | 'devices' | 'appearance' | 'language' | 'plugins' | 'about';
 export type Route =
   | { name: 'chats' }
   | { name: 'chat'; id: string }
@@ -8,10 +8,12 @@ export type Route =
   | { name: 'group-info'; id: string }
   | { name: 'requests' }
   | { name: 'add'; id?: string }
+  | { name: 'link'; payload: string }
   | { name: 'settings'; section: SettingsSection };
 
-const SECTIONS: readonly SettingsSection[] = ['menu', 'profile', 'privacy', 'security', 'appearance', 'language', 'plugins', 'about'];
+const SECTIONS: readonly SettingsSection[] = ['menu', 'profile', 'privacy', 'security', 'devices', 'appearance', 'language', 'plugins', 'about'];
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
+const LINK_RE = /^[A-Za-z0-9_-]{16,4000}$/;
 const GID_RE = /^[A-Za-z0-9_-]{8,48}$/;
 const UID_RE = /^[A-Z2-7]{58}$/;
 
@@ -44,6 +46,8 @@ export function parseHash(hash: string): Route {
       return { name: 'requests' };
     case 'add':
       return addRoute(arg);
+    case 'link':
+      return arg && LINK_RE.test(arg) ? { name: 'link', payload: arg } : { name: 'chats' };
     case 'settings':
       return { name: 'settings', section: SECTIONS.includes(arg as SettingsSection) ? (arg as SettingsSection) : 'menu' };
     default:
@@ -69,6 +73,8 @@ export function toHash(r: Route): string {
       return '#/requests';
     case 'add':
       return r.id ? `#/add/${r.id}` : '#/add';
+    case 'link':
+      return `#/link/${r.payload}`;
     case 'settings':
       return r.section === 'menu' ? '#/settings' : `#/settings/${r.section}`;
   }

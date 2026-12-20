@@ -184,6 +184,7 @@ export class Messenger {
   private readonly storage: Storage;
   private readonly signal: SignalCore;
   private readonly ops = new Mutex();
+  private paused = false;
   private client: SignalingClient | null = null;
   private readonly now: () => number;
   private readonly listeners = new Set<(e: MessengerEvent) => void>();
@@ -363,6 +364,23 @@ export class Messenger {
   nudge(): void {
     this.client?.reconnectNow();
     this.requestFlush(true);
+  }
+
+  async pause(): Promise<void> {
+    await this.ops.run(async () => {
+      if (this.paused || this.stopped) return;
+      this.paused = true;
+      this.client?.stop();
+    });
+  }
+
+  async resume(): Promise<void> {
+    await this.ops.run(async () => {
+      if (!this.paused || this.stopped) return;
+      this.paused = false;
+      this.client?.start();
+      this.requestFlush(true);
+    });
   }
 
   get status(): ConnectionState {
@@ -1421,7 +1439,7 @@ export class Messenger {
   }
 
   private requestFlush(force: boolean, only?: string): void {
-    if (this.stopped) return;
+    if (this.stopped || this.paused) return;
     if (!this.client || this.client.state !== 'online' || this.outbox.size === 0) return;
     const req = this.flushReq;
     if (force) {
@@ -1450,7 +1468,7 @@ export class Messenger {
 
   private async flushOutbox(req: FlushRequest): Promise<void> {
     const client = this.client;
-    if (!client || client.state !== 'online') return;
+    if (this.paused || !client || client.state !== 'online') return;
     const now = this.now();
     if (now - this.lastPrune > PRUNE_EVERY_MS) {
       this.lastPrune = now;
@@ -1620,7 +1638,7 @@ export class Messenger {
   }
 
   private async handleDeliver(payload: Bytes): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.paused) return;
     const plain = await openEnvelope(this.identity.seed, payload);
     if (!plain) return;
     const inner = decodeInner(plain);

@@ -5,8 +5,8 @@ import { languageForFile, languageLabel } from '../code-languages';
 import { Badge, Spinner, copyText } from '../components';
 import { formatBytes } from '../format';
 import { Icon } from '../icons';
-import { isRunnableLanguage } from '../sandbox';
-import { SandboxOutput, useSandboxRun } from '../sandbox-view';
+import { isRunnableLanguage, sandboxAcceptsStdin } from '../sandbox';
+import { SandboxInput, SandboxOutput, useSandboxRun } from '../sandbox-view';
 import { notify } from '../state';
 import { buildFileTree, type TreeNode } from '../zip';
 
@@ -278,6 +278,12 @@ export function CodeViewer({
           )}
         </section>
       </div>
+
+      {runnable && sandboxAcceptsStdin(lang) ? (
+        <div class="code-stdin">
+          <SandboxInput id="viewer-stdin" value={sb.stdin} onInput={sb.setStdin} disabled={sb.running} />
+        </div>
+      ) : null}
 
       <SandboxOutput
         result={sb.output}

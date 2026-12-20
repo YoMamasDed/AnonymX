@@ -1,6 +1,23 @@
 import { batch, signal } from '@preact/signals';
 
+import { DeviceService, ensurePrimaryRecord, linkedLocalDevice, linkedRecordOf, type DeviceHooks, type LinkedEvent, type PairRequest, type PairingInfo } from '../app/device-service';
 import { AccountService, Session, VaultAuthError, VaultBusyError } from '../app/session';
+import { TabChannel } from '../app/tabs';
+import { b64u, randomBytes } from '../core/bytes';
+import {
+  decodePairOffer,
+  deviceRecordValid,
+  loadLastDeviceUsername,
+  loadLocalDevice,
+  newLocalDevice,
+  platformOf,
+  removeLocalDevice,
+  safeKeyValueStore,
+  saveLocalDevice,
+  setLastDeviceUsername,
+  type DeviceRecord,
+  type LocalDevice,
+} from '../core/devices';
 import type { CallInfo } from '../domain/call-service';
 import { UserError, type Messenger, type MessengerEvent, type OwnProfile, type Settings } from '../domain/engine';
 import type { Group } from '../domain/groups';
@@ -10,7 +27,7 @@ import type { ConnectionState } from '../net/signaling';
 import { PluginHost, type PluginInfo } from '../plugins/host';
 import { WorkerRunner, browserWorkerFactory } from '../plugins/runner';
 import { forgetRememberedCredentials, loadRememberedCredentials, saveRememberedCredentials } from '../core/remember';
-import { VaultCorruptError } from '../core/vault';
+import { Vault, VaultCorruptError } from '../core/vault';
 import { setFormatLocale } from './format';
 import { applyDocumentLanguage, detectBrowserLanguage, translate, type I18nKey } from './i18n';
 import { parseHash, toHash, type Route } from './route';
@@ -190,9 +207,18 @@ export async function resumeRememberedSession(): Promise<void> {
   resumeStarted = true;
   if (session.value) return;
   authResuming.value = true;
+  let attemptUser = '';
   try {
     const locked = store.get(REMEMBER_LOCK_KEY) === '1';
     const creds = await loadRememberedCredentials();
+    const linked = lastLinkedLocal();
+    if (linked) {
+      deviceRemembered.value = creds !== null && sameUser(creds.username, linked.username);
+      rememberUsername(linked.username);
+      clearRememberLock();
+      await startLinkedService(linked);
+      return;
+    }
     if (!creds) {
       deviceRemembered.value = false;
       return;
@@ -200,6 +226,7 @@ export async function resumeRememberedSession(): Promise<void> {
     deviceRemembered.value = true;
     rememberUsername(creds.username);
     if (locked) return;
+    attemptUser = creds.username;
     const s = await accountService().login({ username: creds.username, password: creds.password });
     clearRememberLock();
     await attach(s);
@@ -207,8 +234,9 @@ export async function resumeRememberedSession(): Promise<void> {
     if (e instanceof VaultAuthError) {
       await forgetRememberedCredentials().catch(() => undefined);
       deviceRemembered.value = false;
+      notify("Non riesco a riprendere l'accesso automatico: accedi di nuovo.", 'warn');
     } else if (e instanceof VaultBusyError) {
-      notify("Questo account è già aperto in un'altra scheda o finestra.", 'warn');
+      if (attemptUser) tabBusy.value = { username: attemptUser, mode: 'busy' };
     } else {
       notify("Non riesco a riprendere l'accesso automatico: accedi di nuovo.", 'warn');
     }
@@ -464,8 +492,16 @@ async function attach(s: Session): Promise<void> {
   });
   m.start();
   startPlugins(s);
+  if (!s.isGuest && s.username && s.store) {
+    try {
+      await startPrimaryService(s, s.username, s.userId);
+    } catch {
+      notify('Non riesco ad attivare il controllo dei dispositivi su questo browser.', 'warn');
+    }
+  }
   const invite = route.value.name === 'add' ? route.value.id : undefined;
   navigate(invite ? { name: 'add', id: invite } : { name: 'chats' }, true);
+  becomeTabLeader();
 }
 
 export async function signInStandard(
@@ -474,7 +510,16 @@ export async function signInStandard(
   onProgress?: (f: number) => void,
   options: { rememberDevice?: boolean } = {},
 ): Promise<void> {
-  const s = await accountService().login({ username, password }, onProgress);
+  let s: Session;
+  try {
+    s = await accountService().login({ username, password }, onProgress);
+  } catch (e) {
+    if (e instanceof VaultBusyError) {
+      rememberUsername(username.trim());
+      tabBusy.value = { username: username.trim(), mode: 'busy' };
+    }
+    throw e;
+  }
   await applyRememberPreference(username, password, options.rememberDevice === true);
   await attach(s);
 }
@@ -508,10 +553,17 @@ export async function signOut(options: { keepRemembered?: boolean } = {}): Promi
     deviceRemembered.value = false;
     clearRememberLock();
   }
+  tabChannel()?.asLeader(null);
+  stopDeviceService();
   unsubscribe?.();
   unsubscribe = null;
   stopPlugins();
   batch(() => {
+    pairRequests.value = [];
+    pairingOffer.value = null;
+    deviceOp.value = null;
+    tabBusy.value = null;
+    waitingDevice.value = null;
     guestTokenNotice.value = null;
     session.value = null;
     connection.value = 'idle';
@@ -548,3 +600,544 @@ export function contactName(c: Pick<Contact, 'alias' | 'name'>): string {
 export const pendingRequestCount = (): number => incoming.value.length;
 export const totalUnread = (): number =>
   contacts.value.reduce((n, c) => n + c.unread, 0) + groups.value.reduce((n, g) => n + (g.muted ? 0 : g.unread), 0);
+
+const REG_TABLE = 'devices';
+
+const deviceStore = safeKeyValueStore({
+  getItem: (key) => store.get(key),
+  setItem: (key, value) => store.set(key, value),
+  removeItem: (key) => store.remove(key),
+});
+
+function sameUser(a: string, b: string): boolean {
+  return a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase();
+}
+
+export const devicesList = signal<DeviceRecord[]>([]);
+export const devicesOnline = signal<string[]>([]);
+export const devicesSelfId = signal('');
+export const devicesLinkState = signal<ConnectionState>('idle');
+export const pairingOffer = signal<PairingInfo | null>(null);
+export const pairCompleted = signal(0);
+export const pairRequests = signal<PairRequest[]>([]);
+export type DeviceOp = 'pair-send' | 'promote' | null;
+export const deviceOp = signal<DeviceOp>(null);
+export type WaitingStatus = 'connecting' | 'waiting' | 'replaced' | 'opening' | 'error';
+export const waitingDevice = signal<{ username: string; status: WaitingStatus; error?: string } | null>(null);
+export const tabBusy = signal<{ username: string; mode: 'busy' | 'yielded' } | null>(null);
+export interface LinkAttempt {
+  status: 'requesting' | 'receiving' | 'error';
+  error?: string;
+}
+export const linkAttempt = signal<LinkAttempt | null>(null);
+export const tabTakeBusy = signal(false);
+
+let deviceSvc: DeviceService | null = null;
+let tabChan: TabChannel | null = null;
+let pendingLinkLocal: LocalDevice | null = null;
+let pendingLinkText: string | null = null;
+
+function tabChannel(): TabChannel {
+  if (!tabChan) tabChan = new TabChannel();
+  return tabChan;
+}
+
+function lastLinkedLocal(): LocalDevice | null {
+  const last = loadLastDeviceUsername(deviceStore);
+  if (!last) return null;
+  const rec = loadLocalDevice(deviceStore, last);
+  return rec && rec.role === 'linked' && rec.primary ? rec : null;
+}
+
+function syncDevices(svc: DeviceService | null): void {
+  if (!svc || svc !== deviceSvc) {
+    batch(() => {
+      devicesSelfId.value = '';
+      devicesList.value = [];
+      devicesOnline.value = [];
+      devicesLinkState.value = 'idle';
+    });
+    return;
+  }
+  batch(() => {
+    devicesSelfId.value = svc.selfId;
+    devicesList.value = svc.list();
+    devicesOnline.value = svc.onlineIds();
+    devicesLinkState.value = svc.state;
+    pairRequests.value = svc.pendingRequests();
+  });
+}
+
+function stopDeviceService(): void {
+  const svc = deviceSvc;
+  deviceSvc = null;
+  if (svc) svc.stop();
+  syncDevices(null);
+  batch(() => {
+    pairRequests.value = [];
+    pairingOffer.value = null;
+    deviceOp.value = null;
+  });
+}
+
+function transferError(code?: string): string {
+  switch (code) {
+    case 'offline':
+      return 'Il dispositivo non è raggiungibile: controlla che sia online e riprova.';
+    case 'timeout':
+      return 'Il dispositivo non ha risposto in tempo. Controlla che sia online e riprova.';
+    case 'locked':
+      return 'Sul dispositivo di destinazione l’accesso non è sbloccato: aprilo lì e riprova.';
+    case 'unavailable':
+      return 'Quel dispositivo non può diventare principale.';
+    case 'busy':
+      return 'C’è già un’operazione in corso: attendi che finisca e riprova.';
+    default:
+      return 'Non riesco a completare il trasferimento. Riprova.';
+  }
+}
+
+async function startPrimaryService(s: Session, username: string, userId: string): Promise<void> {
+  const vault = s.store;
+  if (!vault) return;
+  stopDeviceService();
+  const stored = loadLocalDevice(deviceStore, username);
+  let local: LocalDevice;
+  if (stored) {
+    local = stored;
+  } else {
+    const taken = (await vault.list<unknown>(REG_TABLE)).filter(deviceRecordValid).map((r) => r.name);
+    local = newLocalDevice(username, 'primary', { platform: platformOf(), taken });
+  }
+  const rec = await ensurePrimaryRecord(vault, local, Date.now());
+  const next: LocalDevice = { ...local, username, role: 'primary', name: rec.name };
+  delete next.primary;
+  saveLocalDevice(deviceStore, next);
+  setLastDeviceUsername(deviceStore, username);
+  let svc: DeviceService | null = null;
+  const hooks: DeviceHooks = {
+    onChange: () => {
+      if (svc && deviceSvc === svc) syncDevices(svc);
+    },
+    onPairRequest: (requests) => {
+      if (svc && deviceSvc === svc) pairRequests.value = requests;
+    },
+    pauseAccount: async () => {
+      const cur = session.value;
+      if (cur && cur.store === vault) await cur.messenger.pause();
+    },
+    resumeAccount: async () => {
+      const cur = session.value;
+      if (cur && cur.store === vault) await cur.messenger.resume();
+    },
+    onYielded: (user) => {
+      if (svc && deviceSvc === svc) void handleYielded(user);
+    },
+  };
+  svc = new DeviceService({
+    url: serverUrl.value,
+    local: next,
+    username,
+    userId,
+    record: rec,
+    vault,
+    keyStore: deviceStore,
+    baseUrl: `${window.location.origin}${window.location.pathname}`,
+    hooks,
+  });
+  deviceSvc = svc;
+  syncDevices(svc);
+  await svc.start();
+  if (deviceSvc === svc) syncDevices(svc);
+  else svc.stop();
+}
+
+async function resolveLinkedPass(local: LocalDevice): Promise<string | null> {
+  if (local.localPass) return local.localPass;
+  const creds = await loadRememberedCredentials().catch(() => null);
+  if (creds && sameUser(creds.username, local.username)) return creds.password;
+  return null;
+}
+
+async function startLinkedService(local: LocalDevice): Promise<void> {
+  stopDeviceService();
+  const username = local.username;
+  let svc: DeviceService | null = null;
+  svc = new DeviceService({
+    url: serverUrl.value,
+    local,
+    username,
+    userId: '',
+    record: linkedRecordOf(local),
+    keyStore: deviceStore,
+    resolveUnlockPass: async () => {
+      const cur = svc ? svc.currentLocal : local;
+      return resolveLinkedPass(cur);
+    },
+    hooks: {
+      onChange: () => {
+        if (svc && deviceSvc === svc) syncDevices(svc);
+      },
+      onLinked: (ev) => {
+        if (svc && deviceSvc === svc) handleLinkedEvent(svc, ev);
+      },
+    },
+  });
+  deviceSvc = svc;
+  waitingDevice.value = { username, status: 'connecting' };
+  syncDevices(svc);
+  await svc.start();
+  if (deviceSvc === svc) syncDevices(svc);
+  else svc.stop();
+}
+
+function handleLinkedEvent(svc: DeviceService, ev: LinkedEvent): void {
+  const username = svc.currentLocal.username;
+  switch (ev.type) {
+    case 'state': {
+      if (ev.state === 'online') waitingDevice.value = { username, status: 'waiting' };
+      else if (ev.state === 'replaced') waitingDevice.value = { username, status: 'replaced' };
+      else if (ev.state === 'rejected') waitingDevice.value = { username, status: 'error', error: 'Il server ha rifiutato la connessione di questo dispositivo.' };
+      else if (waitingDevice.value?.status !== 'opening') waitingDevice.value = { username, status: 'connecting' };
+      break;
+    }
+    case 'pair-sent':
+      linkAttempt.value = { status: 'requesting' };
+      break;
+    case 'pair-receiving':
+      linkAttempt.value = { status: 'receiving' };
+      break;
+    case 'pair-rejected': {
+      const error =
+        ev.reason === 'rejected'
+          ? 'Il dispositivo principale ha rifiutato il collegamento.'
+          : ev.reason === 'busy'
+            ? 'Il dispositivo principale ha già troppe richieste in attesa. Riprova tra poco.'
+            : 'Codice non più valido: generane uno nuovo sul dispositivo principale.';
+      linkAttempt.value = { status: 'error', error };
+      break;
+    }
+    case 'pair-timeout':
+      linkAttempt.value = { status: 'error', error: 'Il dispositivo principale non ha risposto. Controlla che sia online e che il codice non sia scaduto.' };
+      break;
+    case 'paired':
+      pendingLinkLocal = null;
+      pendingLinkText = null;
+      linkAttempt.value = null;
+      waitingDevice.value = { username: ev.username, status: 'waiting' };
+      clearRememberLock();
+      notify('Dispositivo collegato. I dati sono stati copiati qui: resta in attesa di diventare il principale.', 'ok', 7000);
+      break;
+    case 'promote-importing':
+      waitingDevice.value = { username, status: 'opening' };
+      break;
+    case 'promote-failed':
+      waitingDevice.value = { username, status: 'error', error: 'Non riesco a trasferire i dati su questo dispositivo. Riprova dal dispositivo principale.' };
+      break;
+    case 'promoted':
+      waitingDevice.value = { username, status: 'opening' };
+      void finishPromoted(ev.username, ev.password);
+      break;
+    case 'revoked':
+      void finishRevoked(username);
+      break;
+  }
+}
+
+async function finishPromoted(username: string, password: string): Promise<void> {
+  stopDeviceService();
+  waitingDevice.value = { username, status: 'opening' };
+  try {
+    const s = await accountService().login({ username, password });
+    await saveRememberedCredentials(username, password).catch(() => undefined);
+    deviceRemembered.value = true;
+    clearRememberLock();
+    rememberUsername(username);
+    waitingDevice.value = null;
+    await attach(s);
+    notify('Questo dispositivo è ora il principale.', 'ok');
+  } catch (e) {
+    waitingDevice.value = { username, status: 'error', error: describeError(e) };
+  }
+}
+
+async function finishRevoked(username: string): Promise<void> {
+  pendingLinkLocal = null;
+  pendingLinkText = null;
+  stopDeviceService();
+  const creds = await loadRememberedCredentials().catch(() => null);
+  if (creds && sameUser(creds.username, username)) {
+    await forgetRememberedCredentials().catch(() => undefined);
+    deviceRemembered.value = false;
+  }
+  await Vault.destroy(username).catch(() => undefined);
+  const last = loadLastDeviceUsername(deviceStore);
+  if (last && sameUser(last, username)) setLastDeviceUsername(deviceStore, null);
+  if (waitingDevice.value && sameUser(waitingDevice.value.username, username)) waitingDevice.value = null;
+  linkAttempt.value = null;
+  notify('Questo dispositivo è stato rimosso dal dispositivo principale: i dati locali sono stati cancellati.', 'warn', 8000);
+}
+
+async function handleYielded(username: string): Promise<void> {
+  const local = deviceSvc?.currentLocal ?? null;
+  await signOut({ keepRemembered: true });
+  if (local && local.role === 'linked' && local.primary) {
+    await startLinkedService(local).catch(() => undefined);
+    return;
+  }
+  tabBusy.value = { username, mode: 'yielded' };
+}
+
+function becomeTabLeader(): void {
+  const ch = tabChannel();
+  if (!ch) return;
+  ch.asLeader(async (username) => {
+    const s = session.value;
+    if (!s || s.isGuest || !s.username || !sameUser(s.username, username)) return false;
+    await signOut({ keepRemembered: true });
+    tabBusy.value = { username: s.username, mode: 'yielded' };
+    return true;
+  });
+}
+
+export function startPairingOffer(): void {
+  const svc = deviceSvc;
+  if (!svc) return;
+  const info = svc.beginPairing();
+  if (info) pairingOffer.value = info;
+}
+
+export function cancelPairingOffer(): void {
+  pairingOffer.value = null;
+  deviceSvc?.cancelPairing();
+}
+
+export async function acceptPairRequest(reqId: string): Promise<void> {
+  const svc = deviceSvc;
+  if (!svc || deviceOp.value) return;
+  deviceOp.value = 'pair-send';
+  try {
+    const res = await svc.acceptPairing(reqId);
+    if (res.ok) {
+      pairingOffer.value = null;
+      pairCompleted.value++;
+      notify('Dispositivo collegato e dati copiati.', 'ok');
+    } else {
+      notify(transferError(res.error), 'error');
+    }
+  } catch {
+    notify('Non riesco a collegare il dispositivo. Riprova.', 'error');
+  } finally {
+    deviceOp.value = null;
+    if (deviceSvc === svc) syncDevices(svc);
+  }
+}
+
+export async function rejectPairRequest(reqId: string): Promise<void> {
+  const svc = deviceSvc;
+  if (!svc) return;
+  try {
+    await svc.rejectPairing(reqId);
+  } catch {
+    return;
+  }
+  pairingOffer.value = null;
+  if (deviceSvc === svc) syncDevices(svc);
+}
+
+export async function renameDevice(id: string, name: string): Promise<boolean> {
+  const svc = deviceSvc;
+  if (!svc) return false;
+  try {
+    return await svc.renameDevice(id, name);
+  } catch {
+    return false;
+  }
+}
+
+export async function revokeDevice(id: string): Promise<boolean> {
+  const svc = deviceSvc;
+  if (!svc) return false;
+  try {
+    return await svc.revokeDevice(id);
+  } catch {
+    return false;
+  }
+}
+
+export async function promoteToPrimary(id: string): Promise<void> {
+  const svc = deviceSvc;
+  if (!svc || deviceOp.value) return;
+  deviceOp.value = 'promote';
+  try {
+    const res = await svc.promoteDevice(id);
+    if (!res.ok && deviceSvc === svc) notify(transferError(res.error), 'error');
+  } catch {
+    if (deviceSvc === svc) notify(transferError(), 'error');
+  } finally {
+    if (deviceOp.value === 'promote') deviceOp.value = null;
+    if (deviceSvc === svc) syncDevices(svc);
+  }
+}
+
+export async function linkThisDevice(text: string): Promise<boolean> {
+  if (linkAttempt.value && linkAttempt.value.status !== 'error') return false;
+  const offer = decodePairOffer(text);
+  if (!offer) {
+    linkAttempt.value = { status: 'error', error: 'Codice di collegamento non valido: copialo per intero dal dispositivo principale.' };
+    return false;
+  }
+  if (Date.now() >= offer.e) {
+    linkAttempt.value = { status: 'error', error: 'Codice scaduto: generane uno nuovo sul dispositivo principale.' };
+    return false;
+  }
+  if (session.value) await signOut({ keepRemembered: false });
+  const local = linkedLocalDevice(offer, { platform: platformOf(), localPass: b64u(randomBytes(24)) });
+  saveLocalDevice(deviceStore, local);
+  setLastDeviceUsername(deviceStore, local.username);
+  pendingLinkLocal = local;
+  pendingLinkText = text;
+  rememberUsername(offer.n);
+  linkAttempt.value = { status: 'requesting' };
+  try {
+    await startLinkedService(local);
+  } catch {
+    removeLocalDevice(deviceStore, local.username);
+    pendingLinkLocal = null;
+    linkAttempt.value = { status: 'error', error: 'Non riesco ad avviare il collegamento. Riprova.' };
+    return false;
+  }
+  const res = await deviceSvc?.pair(text);
+  if (res !== 'sent' && res !== 'busy') {
+    stopDeviceService();
+    removeLocalDevice(deviceStore, local.username);
+    pendingLinkLocal = null;
+    linkAttempt.value = { status: 'error', error: 'Codice di collegamento non valido: copialo per intero dal dispositivo principale.' };
+    return false;
+  }
+  return true;
+}
+
+export function cancelLinkAttempt(): void {
+  const pending = pendingLinkLocal;
+  pendingLinkLocal = null;
+  pendingLinkText = null;
+  if (pending) removeLocalDevice(deviceStore, pending.username);
+  stopDeviceService();
+  linkAttempt.value = null;
+  if (pending) waitingDevice.value = null;
+}
+
+export function retryLinkAttempt(): void {
+  const text = pendingLinkText;
+  if (!text) return;
+  if (linkAttempt.value && linkAttempt.value.status !== 'error') return;
+  pendingLinkLocal = null;
+  void linkThisDevice(text);
+}
+
+export function retryWaitingLink(): void {
+  const local = lastLinkedLocal();
+  if (local) void startLinkedService(local);
+}
+
+export async function unlinkThisDevice(): Promise<void> {
+  const pending = pendingLinkLocal;
+  pendingLinkLocal = null;
+  pendingLinkText = null;
+  const username = waitingDevice.value?.username ?? pending?.username ?? lastLinkedLocal()?.username ?? '';
+  stopDeviceService();
+  if (username) {
+    await Vault.destroy(username).catch(() => undefined);
+    removeLocalDevice(deviceStore, username);
+    const creds = await loadRememberedCredentials().catch(() => null);
+    if (creds && sameUser(creds.username, username)) {
+      await forgetRememberedCredentials().catch(() => undefined);
+      deviceRemembered.value = false;
+    }
+  }
+  linkAttempt.value = null;
+  waitingDevice.value = null;
+}
+
+export async function retryTabBusy(): Promise<void> {
+  const b = tabBusy.value;
+  if (!b || b.mode !== 'busy') return;
+  const creds = await loadRememberedCredentials().catch(() => null);
+  if (!creds || !sameUser(creds.username, b.username)) {
+    tabBusy.value = null;
+    rememberUsername(b.username);
+    return;
+  }
+  try {
+    const s = await accountService().login({ username: creds.username, password: creds.password });
+    clearRememberLock();
+    tabBusy.value = null;
+    await attach(s);
+  } catch (e) {
+    if (!(e instanceof VaultBusyError)) {
+      tabBusy.value = null;
+      notify("Non riesco a riprendere l'accesso automatico: accedi di nuovo.", 'warn');
+    }
+  }
+}
+
+export function cancelTabBusy(): void {
+  const b = tabBusy.value;
+  tabBusy.value = null;
+  if (b) rememberUsername(b.username);
+}
+
+async function openInThisTab(username: string, tries: number): Promise<boolean> {
+  const creds = await loadRememberedCredentials().catch(() => null);
+  if (!creds || !sameUser(creds.username, username)) {
+    tabBusy.value = null;
+    rememberUsername(username);
+    notify('Inserisci la password per continuare in questa scheda.', 'info');
+    return true;
+  }
+  for (let i = 0; i < tries; i++) {
+    try {
+      const s = await accountService().login({ username: creds.username, password: creds.password });
+      clearRememberLock();
+      tabBusy.value = null;
+      await attach(s);
+      return true;
+    } catch (e) {
+      if (!(e instanceof VaultBusyError)) {
+        tabBusy.value = null;
+        notify("Non riesco a riprendere l'accesso automatico: accedi di nuovo.", 'warn');
+        return true;
+      }
+      await new Promise<void>((r) => setTimeout(r, 300));
+    }
+  }
+  return false;
+}
+
+export async function takeAccountHere(): Promise<void> {
+  const b = tabBusy.value;
+  if (!b || tabTakeBusy.value) return;
+  tabTakeBusy.value = true;
+  try {
+    const outcome = await tabChannel().requestTake(b.username);
+    if (outcome !== 'yielded') {
+      notify("L'altra scheda non ha risposto. Chiudila oppure riprova.", 'warn');
+      return;
+    }
+    if (!(await openInThisTab(b.username, 4))) notify("L'altra scheda non ha ancora rilasciato l'account. Riprova tra un attimo.", 'warn');
+  } finally {
+    tabTakeBusy.value = false;
+  }
+}
+
+export async function retakeAccount(): Promise<void> {
+  const b = tabBusy.value;
+  if (!b || tabTakeBusy.value) return;
+  tabTakeBusy.value = true;
+  try {
+    if (!(await openInThisTab(b.username, 5))) notify("L'account è ancora aperto in un'altra scheda.", 'warn');
+  } finally {
+    tabTakeBusy.value = false;
+  }
+}

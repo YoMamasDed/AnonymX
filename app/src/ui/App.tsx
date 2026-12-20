@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks';
 
 import { DialogHost, Logo, Spinner, ToastHost } from './components';
 import { Auth } from './screens/Auth';
+import { DeviceWaiting, LinkBlocked, TabBusyScreen } from './screens/DeviceWaiting';
 import { Disclaimer } from './screens/Disclaimer';
 import { GuestTokenModal } from './screens/GuestToken';
 import { LanguagePicker } from './screens/LanguagePicker';
@@ -16,8 +17,11 @@ import {
   language,
   languagePickerOpen,
   resumeRememberedSession,
+  route,
   session,
   t,
+  tabBusy,
+  waitingDevice,
 } from './state';
 
 function Curtain() {
@@ -60,16 +64,23 @@ export function App() {
   useEffect(() => {
     if (lang && accepted && !session.value) void resumeRememberedSession();
   }, [lang, accepted]);
+  const linkRoute = route.value.name === 'link';
   const phase =
     !lang || languagePickerOpen.value
       ? 'language'
       : !accepted
         ? 'disclaimer'
-        : session.value
-          ? 'main'
-          : authResuming.value
-            ? 'resume'
-            : 'auth';
+        : waitingDevice.value
+          ? 'waiting'
+          : tabBusy.value
+            ? 'tab-busy'
+            : session.value
+              ? linkRoute
+                ? 'link-blocked'
+                : 'main'
+              : authResuming.value
+                ? 'resume'
+                : 'auth';
   const covered = curtainVisible.value;
   const token = guestTokenNotice.value;
   const call = callInfo.value;
@@ -82,6 +93,12 @@ export function App() {
           <LanguagePicker />
         ) : phase === 'disclaimer' ? (
           <Disclaimer />
+        ) : phase === 'waiting' ? (
+          <DeviceWaiting />
+        ) : phase === 'tab-busy' ? (
+          <TabBusyScreen />
+        ) : phase === 'link-blocked' ? (
+          <LinkBlocked />
         ) : phase === 'auth' ? (
           <Auth />
         ) : phase === 'resume' ? (

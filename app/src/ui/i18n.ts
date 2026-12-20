@@ -308,6 +308,8 @@ export type I18nKey =
   | 'settings.privacySub'
   | 'settings.security'
   | 'settings.securitySub'
+  | 'settings.devices'
+  | 'settings.devicesSub'
   | 'settings.appearance'
   | 'settings.appearanceSub'
   | 'settings.language'
@@ -380,6 +382,8 @@ const IT: Dict = {
   'settings.privacySub': 'Chi può scriverti, tenda di privacy, blocco',
   'settings.security': 'Sicurezza',
   'settings.securitySub': 'Password, autodistruzione, elimina account',
+  'settings.devices': 'Dispositivi',
+  'settings.devicesSub': 'Dispositivi collegati, principale e collegamento',
   'settings.appearance': 'Aspetto',
   'settings.appearanceSub': 'Colori, temi, dimensione del testo',
   'settings.language': 'Lingua',
@@ -451,6 +455,8 @@ const EN: Dict = {
   'settings.privacySub': 'Who can message you, privacy curtain, auto-lock',
   'settings.security': 'Security',
   'settings.securitySub': 'Password, self-destruct, delete account',
+  'settings.devices': 'Devices',
+  'settings.devicesSub': 'Linked devices, primary, and pairing',
   'settings.appearance': 'Appearance',
   'settings.appearanceSub': 'Colors, themes, text size',
   'settings.language': 'Language',
@@ -498,6 +504,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'Perfil',
     'settings.privacy': 'Privacidad',
     'settings.security': 'Seguridad',
+    'settings.devices': 'Dispositivos',
+    'settings.devicesSub': 'Dispositivos vinculados y principal',
     'settings.appearance': 'Apariencia',
     'settings.language': 'Idioma',
     'settings.languageSub': 'Todos los idiomas del mundo',
@@ -540,6 +548,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'Profil',
     'settings.privacy': 'Confidentialité',
     'settings.security': 'Sécurité',
+    'settings.devices': 'Appareils',
+    'settings.devicesSub': 'Appareils liés et principal',
     'settings.appearance': 'Apparence',
     'settings.language': 'Langue',
     'settings.languageSub': 'Toutes les langues du monde',
@@ -582,6 +592,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'Profil',
     'settings.privacy': 'Datenschutz',
     'settings.security': 'Sicherheit',
+    'settings.devices': 'Geräte',
+    'settings.devicesSub': 'Verknüpfte Geräte und Hauptgerät',
     'settings.appearance': 'Darstellung',
     'settings.language': 'Sprache',
     'settings.languageSub': 'Alle Weltsprachen',
@@ -613,6 +625,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'Perfil',
     'settings.privacy': 'Privacidade',
     'settings.security': 'Segurança',
+    'settings.devices': 'Dispositivos',
+    'settings.devicesSub': 'Dispositivos vinculados e principal',
     'settings.appearance': 'Aparência',
     'settings.about': 'Sobre e limites',
   },
@@ -640,6 +654,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'الملف الشخصي',
     'settings.privacy': 'الخصوصية',
     'settings.security': 'الأمان',
+    'settings.devices': 'الأجهزة',
+    'settings.devicesSub': 'الأجهزة المرتبطة والجهاز الرئيسي',
     'settings.appearance': 'المظهر',
     'settings.about': 'حول التطبيق',
   },
@@ -666,6 +682,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'Профиль',
     'settings.privacy': 'Конфиденциальность',
     'settings.security': 'Безопасность',
+    'settings.devices': 'Устройства',
+    'settings.devicesSub': 'Связанные устройства и основное',
     'settings.appearance': 'Оформление',
   },
   zh: {
@@ -691,6 +709,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': '个人资料',
     'settings.privacy': '隐私',
     'settings.security': '安全',
+    'settings.devices': '设备',
+    'settings.devicesSub': '已关联设备与主设备',
     'settings.appearance': '外观',
   },
   ja: {
@@ -716,6 +736,8 @@ const PARTIAL_DICTS: Record<string, Partial<Dict>> = {
     'settings.profile': 'プロフィール',
     'settings.privacy': 'プライバシー',
     'settings.security': 'セキュリティ',
+    'settings.devices': 'デバイス',
+    'settings.devicesSub': '連携デバイスとメインデバイス',
     'settings.appearance': '外観',
   },
   ko: {

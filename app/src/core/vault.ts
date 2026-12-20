@@ -589,6 +589,74 @@ export class Vault {
     });
   }
 
+  async dump(): Promise<Bytes> {
+    return this.gate.exclusiveRun(async () => {
+      const store = this.handle.transaction(STORE_ROWS).objectStore(STORE_ROWS);
+      const keys = (await req(store.getAllKeys())) as string[];
+      const rows = (await req(store.getAll())) as RowRecord[];
+      const out: Array<{ t: string; i: string; v?: unknown; b?: string }> = [];
+      for (let k = 0; k < keys.length; k++) {
+        const opened = await this.openRow(keys[k]!, rows[k]!);
+        const entry: { t: string; i: string; v?: unknown; b?: string } = { t: opened.table, i: opened.id };
+        try {
+          entry.v = decodeValue(opened.payload);
+        } catch {
+          entry.b = b64(opened.payload);
+        }
+        out.push(entry);
+      }
+      out.sort((a, b) => (a.t === b.t ? (a.i < b.i ? -1 : a.i > b.i ? 1 : 0) : a.t < b.t ? -1 : 1));
+      return utf8(JSON.stringify({ v: 1, rows: out }, (_k, v: unknown) => (v instanceof Uint8Array ? { $u8: b64(v) } : v)));
+    });
+  }
+
+  async replaceFromDump(bytes: Uint8Array): Promise<number> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes), (_k, v: unknown) => {
+        if (typeof v === 'object' && v !== null && '$u8' in v && typeof (v as { $u8: unknown }).$u8 === 'string') {
+          return fromB64((v as { $u8: string }).$u8);
+        }
+        return v;
+      });
+    } catch {
+      throw new VaultCorruptError('copia non leggibile');
+    }
+    if (typeof parsed !== 'object' || parsed === null || (parsed as { v?: unknown }).v !== 1) throw new VaultCorruptError('copia non riconosciuta');
+    const rows = (parsed as { rows?: unknown }).rows;
+    if (!Array.isArray(rows)) throw new VaultCorruptError('copia senza righe');
+    const clean: Array<{ t: string; i: string; payload: Bytes }> = [];
+    for (const r of rows) {
+      if (typeof r !== 'object' || r === null) throw new VaultCorruptError('riga non valida');
+      const { t, i, v, b } = r as { t?: unknown; i?: unknown; v?: unknown; b?: unknown };
+      if (typeof t !== 'string' || typeof i !== 'string' || t.length === 0 || i.length === 0 || t.length > 512 || i.length > 512) {
+        throw new VaultCorruptError('riga non valida');
+      }
+      let payload: Bytes;
+      if (b !== undefined) {
+        if (typeof b !== 'string') throw new VaultCorruptError('riga non valida');
+        try {
+          payload = fromB64(b);
+        } catch {
+          throw new VaultCorruptError('riga non valida');
+        }
+      } else {
+        payload = encodeValue(v);
+      }
+      clean.push({ t, i, payload });
+    }
+    return this.gate.exclusiveRun(async () => {
+      const sealed: Array<{ key: string; row: RowRecord }> = [];
+      for (const r of clean) sealed.push(await this.sealRow(r.t, r.i, r.payload));
+      const tx = this.handle.transaction(STORE_ROWS, 'readwrite');
+      const store = tx.objectStore(STORE_ROWS);
+      store.clear();
+      for (const s of sealed) store.put(s.row, s.key);
+      await txDone(tx);
+      return sealed.length;
+    });
+  }
+
   async putChunk(id: string, data: Uint8Array): Promise<void> {
     return this.gate.shared(async () => {
       const tx = this.handle.transaction(STORE_CHUNKS, 'readwrite');

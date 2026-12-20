@@ -44,8 +44,14 @@ export function useSandboxRun() {
   const [live, setLive] = useState<SandboxLine[]>([]);
   const [prompt, setPrompt] = useState<StdinPromptState | null>(null);
   const [promptValue, setPromptValue] = useState('');
+  const [stdin, setStdin] = useState('');
   const runId = useRef(0);
   const promptRef = useRef<StdinPromptState | null>(null);
+  const stdinRef = useRef('');
+  const changeStdin = (value: string) => {
+    stdinRef.current = value;
+    setStdin(value);
+  };
 
   const resolvePrompt = (value: string | null) => {
     const current = promptRef.current;
@@ -70,9 +76,11 @@ export function useSandboxRun() {
     setRunning(false);
     setOutput(null);
     setLive([]);
+    stdinRef.current = '';
+    setStdin('');
   };
 
-  const run = async (code: string, lang: string, stdin = '') => {
+  const run = async (code: string, lang: string) => {
     if (running) return;
     const id = ++runId.current;
     resolvePrompt(null);
@@ -80,7 +88,7 @@ export function useSandboxRun() {
     setOutput(null);
     setLive([]);
     try {
-      const res = await runClosedCodeSandbox(code, lang, stdin, {
+      const res = await runClosedCodeSandbox(code, lang, stdinRef.current, {
         onProgress: (lines) => {
           if (runId.current === id) setLive(lines);
         },
@@ -125,12 +133,48 @@ export function useSandboxRun() {
     prompt,
     promptValue,
     setPromptValue,
+    stdin,
+    setStdin: changeStdin,
     submitPrompt,
     cancelPrompt: () => resolvePrompt(null),
     reset,
     dismiss,
     run,
   };
+}
+
+export function SandboxInput({
+  id,
+  value,
+  onInput,
+  disabled,
+}: {
+  id: string;
+  value: string;
+  onInput: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div class="field sandbox-stdin">
+      <label class="field-label" htmlFor={id}>
+        Input del programma (facoltativo)
+      </label>
+      <textarea
+        id={id}
+        class="input"
+        rows={2}
+        value={value}
+        maxLength={4000}
+        placeholder={'Una riga per ogni richiesta, nell’ordine.\nPer esempio:\nprima risposta\nseconda risposta'}
+        spellcheck={false}
+        autocapitalize="off"
+        autocorrect="off"
+        autocomplete="off"
+        disabled={disabled}
+        onInput={(e) => onInput((e.target as HTMLTextAreaElement).value)}
+      />
+    </div>
+  );
 }
 
 export function SandboxOutput({

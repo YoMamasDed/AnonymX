@@ -176,6 +176,10 @@ export class Session {
     return this.vault ? new StoragePluginStore(this.vault) : null;
   }
 
+  get store(): Vault | null {
+    return this.vault;
+  }
+
   private now(): number {
     return this.options.now?.() ?? Date.now();
   }

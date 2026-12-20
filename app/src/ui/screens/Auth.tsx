@@ -1,21 +1,27 @@
 import type { JSX } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { credentialProblems } from '../../app/session';
+import { decodePairOffer } from '../../core/devices';
 import { Button, Logo, Progress, Segmented, Switch, TextArea, TextInput, copyText } from '../components';
 import { findLanguage } from '../i18n';
 import { Icon } from '../icons';
 import { installPrompt, installed, promptInstall } from '../pwa';
+import { QrScanner } from '../qr';
 import {
   createStandard,
   defaultServerUrl,
   describeError,
   deviceRemembered,
   language,
+  linkAttempt,
+  linkThisDevice,
+  navigate,
   notify,
   openLanguagePicker,
   rememberUsername,
   rememberedUsername,
+  route,
   serverUrl,
   setServerUrl,
   signInGuest,
@@ -23,7 +29,7 @@ import {
   t,
 } from '../state';
 
-type Tab = 'login' | 'create' | 'guest';
+type Tab = 'login' | 'create' | 'guest' | 'link';
 
 export function serverUrlProblem(url: string): string | null {
   let u: URL;
@@ -310,8 +316,84 @@ function GuestForm() {
   );
 }
 
+function LinkForm({ initial }: { initial: string | null }) {
+  const [text, setText] = useState(initial ?? '');
+  const [scanning, setScanning] = useState(false);
+  const attempt = linkAttempt.value;
+  const busy = attempt !== null && attempt.status !== 'error';
+  const error = attempt !== null && attempt.status === 'error' ? (attempt.error ?? null) : null;
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (initial && !started.current) {
+      started.current = true;
+      void linkThisDevice(initial);
+    }
+  }, []);
+
+  const submit = (e: JSX.TargetedEvent<HTMLFormElement, Event>) => {
+    e.preventDefault();
+    const code = text.trim();
+    if (code === '' || busy) return;
+    void linkThisDevice(code);
+  };
+
+  const onDetected = (raw: string): boolean => {
+    if (busy) return true;
+    if (!decodePairOffer(raw)) return false;
+    setScanning(false);
+    setText(raw);
+    void linkThisDevice(raw);
+    return true;
+  };
+
+  return (
+    <form class="form" onSubmit={submit}>
+      <div class="callout">
+        <Icon name="info" size={18} />
+        <div>
+          Sul <b>dispositivo principale</b> apri <b>Impostazioni → Dispositivi → Collega un dispositivo</b>, poi inquadra il codice QR o incolla qui il codice. Dovrai consentire la richiesta sul principale: i dati vengono copiati su questo dispositivo, che resta in attesa finché non lo rendi il principale.
+        </div>
+      </div>
+      <div class="row">
+        <Button type="button" icon="camera" disabled={busy} onClick={() => setScanning(true)}>
+          Scansiona un codice QR
+        </Button>
+      </div>
+      <TextArea
+        label="Codice o link di collegamento"
+        rows={3}
+        value={text}
+        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        placeholder="https://…/#/link/… oppure il solo codice"
+        spellcheck={false}
+        autocomplete="off"
+        autocapitalize="off"
+        disabled={busy}
+        error={error}
+      />
+      <Button type="submit" variant="primary" block icon="link" busy={busy} disabled={text.trim() === '' || busy}>
+        Collega questo dispositivo
+      </Button>
+      <p class="form-note">Il codice vale 10 minuti e serve per un solo dispositivo. Ogni dispositivo collegato ha una propria identità sul server, separata da quella dell’account.</p>
+      {scanning ? (
+        <QrScanner
+          title="Scansiona il codice di collegamento"
+          onClose={() => setScanning(false)}
+          onDetected={onDetected}
+          fallback="Puoi comunque incollare il codice o il link nel campo qui sotto."
+        />
+      ) : null}
+    </form>
+  );
+}
+
 export function Auth() {
-  const [tab, setTab] = useState<Tab>(rememberedUsername.value ? 'login' : 'login');
+  const [initial] = useState<string | null>(() => (route.value.name === 'link' ? route.value.payload : null));
+  const [tab, setTab] = useState<Tab>(initial ? 'link' : 'login');
+  useEffect(() => {
+    if (initial) navigate({ name: 'chats' }, true);
+  }, []);
   const currentLang = findLanguage(language.value);
   return (
     <main class="splash">
@@ -330,17 +412,20 @@ export function Auth() {
             {currentLang.native}
           </Button>
         </div>
-        <Segmented<Tab>
-          label="Modalità di accesso"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'login', label: t('auth.login') },
-            { value: 'create', label: t('auth.create') },
-            { value: 'guest', label: t('auth.guest') },
-          ]}
-        />
-        {tab === 'login' ? <LoginForm /> : tab === 'create' ? <CreateForm /> : <GuestForm />}
+        <div class="auth-tabs">
+          <Segmented<Tab>
+            label="Modalità di accesso"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'login', label: t('auth.login') },
+              { value: 'create', label: t('auth.create') },
+              { value: 'guest', label: t('auth.guest') },
+              { value: 'link', label: 'Collega' },
+            ]}
+          />
+        </div>
+        {tab === 'login' ? <LoginForm /> : tab === 'create' ? <CreateForm /> : tab === 'guest' ? <GuestForm /> : <LinkForm initial={initial} />}
         <ServerField />
         {installPrompt.value && !installed.value ? (
           <Button variant="ghost" size="sm" icon="download" onClick={() => void promptInstall()}>

@@ -100,6 +100,56 @@ describe('sandbox multilingua (bundle sandbox-langs)', () => {
     expect(bad.res.error).toBeTruthy();
   });
 
+  it('Rust: legge stdin con std::io::stdin (read_line, read_to_string, lock, lines) e scrive su stdout/stderr', async () => {
+    const prog = await runSample(
+      'rust',
+      [
+        'use std::io;',
+        'fn main() {',
+        '    loop {',
+        '        let mut input = String::new();',
+        '        io::stdin().read_line(&mut input).expect("leggi");',
+        '        let password1 = input.trim();',
+        '        if password1.len() < 8 { println!("corta"); continue; }',
+        '        let mut input2 = String::new();',
+        '        std::io::stdin().read_line(&mut input2).unwrap();',
+        '        if password1 == input2.trim() { println!("ok {}", password1); break; }',
+        '        println!("diverse");',
+        '    }',
+        '    let mut resto = String::new();',
+        '    io::stdin().read_to_string(&mut resto).unwrap();',
+        '    io::stdout().write_all(resto.as_bytes()).unwrap();',
+        '    io::stdout().flush().unwrap();',
+        '    io::stderr().write_all(b"avviso\\n").unwrap();',
+        '}',
+      ].join('\n'),
+      'breve\npasswordlunga\nsbagliata\npasswordlunga\npasswordlunga\nresto uno\nresto due\n',
+    );
+    expect(prog.res.ok, prog.res.error ?? '').toBe(true);
+    expect(prog.out).toContain('corta');
+    expect(prog.out).toContain('diverse');
+    expect(prog.out).toContain('ok passwordlunga');
+    expect(prog.out).toContain('resto uno\nresto due');
+    expect(prog.out).toContain('avviso');
+
+    const righe = await runSample(
+      'rust',
+      'use std::io::BufRead;\nfn main() { for riga in io::stdin().lock().lines() { println!("riga={}", riga.unwrap()); } }',
+      'una\ndue\n',
+    );
+    expect(righe.res.ok, righe.res.error ?? '').toBe(true);
+    expect(righe.out).toContain('riga=una');
+    expect(righe.out).toContain('riga=due');
+
+    const senzaInput = await runSample('rust', 'fn main() { let mut s = String::new(); std::io::stdin().read_line(&mut s).unwrap(); println!("{}", s); }');
+    expect(senzaInput.res.ok).toBe(false);
+    expect(senzaInput.res.error).toContain('Input esaurito');
+
+    const mappa = await runSample('rust', 'fn main() { let mut m = std::collections::HashMap::new(); m.insert("a", 1); println!("{}", m.contains_key("a")); }');
+    expect(mappa.res.ok, mappa.res.error ?? '').toBe(true);
+    expect(mappa.out).toContain('true');
+  });
+
   it('Lua, Haskell, Ruby, YAML, SQL e Markdown funzionano con input e output', async () => {
     const lua = await runSample('lua', 'local somma = 0\nfor i = 1, 5 do somma = somma + i end\nprint("somma=" .. somma)');
     expect(lua.res.ok, lua.res.error ?? '').toBe(true);
