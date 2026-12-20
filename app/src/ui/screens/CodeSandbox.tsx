@@ -6,10 +6,9 @@ import { Badge, Button, copyText } from '../components';
 import { Icon } from '../icons';
 import {
   formatCodeFence,
-  isCppLanguage,
+  isCompiledSandboxLanguage,
   isJsonLanguage,
   isRunnableLanguage,
-  isTsLanguage,
   parseMessageSegments,
 } from '../sandbox';
 import { SandboxOutput, useSandboxRun } from '../sandbox-view';
@@ -29,13 +28,13 @@ function sendModeHint(lang: string): string {
 }
 
 function runLabel(lang: string): string {
-  if (isTsLanguage(lang) || isCppLanguage(lang)) return 'Compila ed esegui';
+  if (isCompiledSandboxLanguage(lang)) return 'Compila ed esegui';
   if (isJsonLanguage(lang)) return 'Valida JSON';
   return 'Esegui';
 }
 
 function busyLabel(lang: string): string {
-  if (isTsLanguage(lang) || isCppLanguage(lang)) return 'Compilo…';
+  if (isCompiledSandboxLanguage(lang)) return 'Compilo…';
   if (isJsonLanguage(lang)) return 'Controllo…';
   return 'Eseguo…';
 }

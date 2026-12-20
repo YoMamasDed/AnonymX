@@ -63,6 +63,14 @@ app.example.com {
 		import intestazioni_comuni
 		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
+		# La sandbox terminale gira in un iframe con origine opaca (sandbox="allow-scripts"): i suoi script e i compilatori
+		# caricati da lì sono richieste cross-origin. CORP "same-origin" li bloccherebbe; questi sono file statici pubblici.
+		header /terminal-sandbox.js Cross-Origin-Resource-Policy "cross-origin"
+		header /sandbox-langs.js Cross-Origin-Resource-Policy "cross-origin"
+		header /lua/* Cross-Origin-Resource-Policy "cross-origin"
+		header /ts/* Cross-Origin-Resource-Policy "cross-origin"
+		header /py/* Cross-Origin-Resource-Policy "cross-origin"
+
 		# File con l'impronta nel nome: immutabili. Tutto il resto (index.html, sw.js, manifest) va sempre riverificato:
 		# il service worker NON deve mai restare in cache, o gli aggiornamenti non arrivano.
 		@hashed path /assets/*

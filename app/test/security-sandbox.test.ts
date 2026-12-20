@@ -1,14 +1,17 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { CONTENT_SECURITY_POLICY, TERMINAL_SANDBOX_CSP } from '../csp';
 import { isSafeReactionKey, parseGroupPacket } from '../src/domain/groups';
+import { FENCE_LANG_CHOICES } from '../src/ui/code-languages';
 import {
   closedSandboxLang,
   formatCodeFence,
+  isCompiledSandboxLanguage,
   isPythonLanguage,
   isRunnableLanguage,
+  LUA_URL,
   parseMessageSegments,
   PYTHON_STDLIB_URL,
   PYTHON_URL,
@@ -99,7 +102,21 @@ describe('hardening sicurezza e sandbox chiusa', () => {
     for (const lang of ['js', 'ts', 'typescript', 'json', 'cpp', 'c++', 'cc', 'cxx', 'hpp', 'hh', 'py', 'python', 'python3', 'sh', 'bash']) {
       expect(isRunnableLanguage(lang)).toBe(true);
     }
-    for (const lang of ['java', 'rust', 'text', 'html', 'c']) expect(isRunnableLanguage(lang)).toBe(false);
+    for (const lang of ['text', 'txt', 'plaintext']) expect(isRunnableLanguage(lang)).toBe(false);
+    for (const lang of FENCE_LANG_CHOICES) expect(isRunnableLanguage(lang)).toBe(lang !== 'text');
+    expect(FENCE_LANG_CHOICES).toHaveLength(31);
+    expect(closedSandboxLang('python')).toBe('py');
+    expect(closedSandboxLang('rs')).toBe('rust');
+    expect(closedSandboxLang('golang')).toBe('go');
+    expect(closedSandboxLang('C#')).toBe('csharp');
+    expect(closedSandboxLang('txt')).toBeNull();
+    expect(isCompiledSandboxLanguage('rust')).toBe(true);
+    expect(isCompiledSandboxLanguage('rs')).toBe(true);
+    expect(isCompiledSandboxLanguage('php')).toBe(true);
+    expect(isCompiledSandboxLanguage('lua')).toBe(false);
+    expect(isCompiledSandboxLanguage('python')).toBe(false);
+    expect(isCompiledSandboxLanguage('json')).toBe(false);
+    expect(LUA_URL).toBe('./lua/fengari-web.js');
     expect(sandboxHeadline({ lines: [], durationMs: 5, ok: false, result: null, error: 'x', phase: 'compile' }, 'cpp')).toBe(
       'Errore di compilazione',
     );
@@ -122,6 +139,19 @@ describe('hardening sicurezza e sandbox chiusa', () => {
       'JSON non valido',
     );
     expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', timedOut: true }, 'js')).toBe('Tempo scaduto');
+    expect(sandboxHeadline({ ...base, ok: true, result: '{}', error: null, phase: 'run' }, 'yaml')).toBe('YAML valido');
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'compile' }, 'yml')).toBe('YAML non valido');
+    expect(sandboxHeadline({ ...base, ok: true, result: '{}', error: null, phase: 'run' }, 'toml')).toBe('TOML valido');
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'run' }, 'toml')).toBe('TOML non valido');
+    expect(sandboxHeadline({ ...base, ok: true, result: null, error: null, phase: 'run' }, 'lua')).toBe('Esecuzione riuscita');
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'run' }, 'lua')).toBe('Errore in esecuzione');
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'compile' }, 'haskell')).toBe(
+      'Errore di sintassi',
+    );
+    expect(sandboxHeadline({ ...base, ok: false, result: null, error: 'x', phase: 'compile' }, 'rust')).toBe(
+      'Errore di compilazione',
+    );
+    expect(sandboxHeadline({ ...base, ok: true, result: null, error: null, phase: 'run' }, 'rust')).toBe('Risultato sandbox');
   });
 
   it('la sandbox terminale pubblicata non contiene eval diretto e usa il compilatore caricato da file locali', async () => {
@@ -130,14 +160,44 @@ describe('hardening sicurezza e sandbox chiusa', () => {
     expect(html).toContain('Content-Security-Policy');
     expect(html).toContain("connect-src 'none'");
     expect(html).toContain("script-src 'self' 'unsafe-eval'");
+    const langsTag = '<script src="./sandbox-langs.js"></script>';
+    expect(html).toContain(langsTag);
     expect(html).toContain('<script src="./terminal-sandbox.js"></script>');
+    expect(html.indexOf(langsTag)).toBeLessThan(html.indexOf('<script src="./terminal-sandbox.js"></script>'));
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i);
     expect(js).not.toMatch(/[^.\w]eval\s*\(/);
     expect(js).not.toMatch(/https?:\/\//);
     expect(js).toContain('__ANONYMX_TS_LIBS__');
     expect(js).toContain('createProgram');
     expect(js).toContain('importMainWithBody');
+    expect(js).toContain('__ANONYMX_SANDBOX_LANGS__');
+    expect(js).toContain('runLangSandbox');
     expect(js).not.toMatch(/https?:\/\//);
+
+    const sandboxTs = await readFile(fileURLToPath(new URL('../src/ui/sandbox.ts', import.meta.url)), 'utf8');
+    expect(sandboxTs).not.toMatch(/[^.\w]eval\s*\(/);
+    expect(sandboxTs).not.toMatch(/https?:\/\//);
+
+    const langDir = new URL('../src/sandbox-langs/', import.meta.url);
+    const jsFiles = async (dir: string, prefix = ''): Promise<string[]> => {
+      const out: string[] = [];
+      for (const entry of await readdir(new URL(dir, langDir), { withFileTypes: true })) {
+        if (entry.isDirectory()) out.push(...(await jsFiles(dir + entry.name + '/', prefix + entry.name + '/')));
+        else if (entry.name.endsWith('.js')) out.push(prefix + entry.name);
+      }
+      return out;
+    };
+    const langSources = await jsFiles('');
+    expect(langSources.length).toBeGreaterThanOrEqual(24);
+    for (const name of langSources) {
+      const source = await readFile(new URL(name, langDir), 'utf8');
+      expect(source, name).not.toMatch(/[^.\w]eval\s*\(/);
+      expect(source, name).not.toMatch(/https?:\/\//);
+      expect(source, name).not.toMatch(/\bnew\s+Function\s*\(/);
+    }
+    const luaRuntime = await readFile(fileURLToPath(new URL('../node_modules/fengari-web/dist/fengari-web.js', import.meta.url)), 'utf8');
+    expect(luaRuntime).not.toMatch(/[^.\w]eval\s*\(/);
+    expect(luaRuntime).not.toMatch(/https?:\/\//);
   });
 
   it('la mini-shell virtuale chiusa blocca comandi OS e operatori shell pericolosi', () => {

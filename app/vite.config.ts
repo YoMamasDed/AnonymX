@@ -140,6 +140,64 @@ function pythonSandbox(): Plugin {
   };
 }
 
+const LANGS_FILE = 'sandbox-langs.js';
+const LUA_DIR = 'lua';
+const LUA_FILE = 'fengari-web.js';
+const fengariDir = (): string => path.join(path.dirname(require.resolve('fengari-web/package.json')), 'dist');
+const langsEntry = (): string => fileURLToPath(new URL('./src/sandbox-langs/index.js', import.meta.url));
+
+async function bundleLangs(): Promise<string> {
+  const result = await esbuild({
+    entryPoints: [langsEntry()],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: '__ANONYMX_SANDBOX_LANGS__',
+    target: 'es2022',
+    minify: true,
+    legalComments: 'none',
+    logLevel: 'warning',
+  });
+  return result.outputFiles?.[0]?.text ?? '';
+}
+
+async function emitLangAssets(outDir: string): Promise<void> {
+  await writeFile(path.join(outDir, LANGS_FILE), await bundleLangs(), 'utf8');
+  const target = path.join(outDir, LUA_DIR);
+  await mkdir(target, { recursive: true });
+  await copyFile(path.join(fengariDir(), LUA_FILE), path.join(target, LUA_FILE));
+}
+
+function langsSandbox(): Plugin {
+  return {
+    name: 'anonymx-langs-sandbox',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? '').split('?')[0] ?? '';
+        const isLangs = url === `/${LANGS_FILE}`;
+        const isLua = url === `/${LUA_DIR}/${LUA_FILE}`;
+        if ((req.method !== 'GET' && req.method !== 'HEAD') || (!isLangs && !isLua)) {
+          next();
+          return;
+        }
+        void (async () => {
+          try {
+            const body = isLangs ? await bundleLangs() : await readFile(path.join(fengariDir(), LUA_FILE), 'utf8');
+            res.statusCode = 200;
+            res.setHeader('content-type', 'text/javascript; charset=utf-8');
+            res.setHeader('cache-control', 'no-cache');
+            res.end(req.method === 'HEAD' ? undefined : body);
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader('content-type', 'text/plain; charset=utf-8');
+            res.end(String(err));
+          }
+        })();
+      });
+    },
+  };
+}
+
 async function listFiles(dir: string, base = dir): Promise<string[]> {
   const out: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -161,6 +219,7 @@ function serviceWorker(): Plugin {
     async closeBundle() {
       await emitTypeScriptAssets(outDir);
       await emitPythonAssets(outDir);
+      await emitLangAssets(outDir);
       await esbuild({
         entryPoints: [fileURLToPath(new URL('./src/plugins/worker/worker.ts', import.meta.url))],
         outfile: path.join(outDir, PLUGIN_WORKER_FILE),
@@ -173,7 +232,7 @@ function serviceWorker(): Plugin {
       });
       const entries: Array<[string, string]> = [];
       for (const file of await listFiles(outDir)) {
-        if (file === 'sw.js' || file.endsWith('.map') || file.startsWith(`${TS_DIR}/`) || file.startsWith(`${PY_DIR}/`)) continue;
+        if (file === 'sw.js' || file.endsWith('.map') || file.startsWith(`${TS_DIR}/`) || file.startsWith(`${PY_DIR}/`) || file.startsWith(`${LUA_DIR}/`)) continue;
         const hash = createHash('sha256').update(await readFile(path.join(outDir, file))).digest('hex').slice(0, 16);
         entries.push([file, hash]);
       }
@@ -194,7 +253,7 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [stubMsrcrypto(), preact(), injectCsp(), typescriptSandbox(), pythonSandbox(), serviceWorker()],
+  plugins: [stubMsrcrypto(), preact(), injectCsp(), typescriptSandbox(), pythonSandbox(), langsSandbox(), serviceWorker()],
   base: './',
   build: {
     target: 'es2022',

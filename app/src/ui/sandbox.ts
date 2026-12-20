@@ -9,7 +9,73 @@ export interface SandboxLine {
 
 export type SandboxPhase = 'compile' | 'run';
 
-export type ClosedSandboxLang = 'js' | 'ts' | 'json' | 'cpp' | 'py';
+export const EXTRA_SANDBOX_LANGS = [
+  'rust',
+  'c',
+  'java',
+  'csharp',
+  'go',
+  'kotlin',
+  'swift',
+  'dart',
+  'scala',
+  'zig',
+  'php',
+  'lua',
+  'markdown',
+  'css',
+  'html',
+  'yaml',
+  'toml',
+  'sql',
+  'asm',
+  'ruby',
+  'r',
+  'perl',
+  'elixir',
+  'haskell',
+] as const;
+
+export type ExtraSandboxLang = (typeof EXTRA_SANDBOX_LANGS)[number];
+export type ClosedSandboxLang = 'js' | 'ts' | 'json' | 'cpp' | 'py' | ExtraSandboxLang;
+
+const EXTRA_LANG_ALIASES: Record<string, ExtraSandboxLang> = {
+  rs: 'rust',
+  golang: 'go',
+  cs: 'csharp',
+  'c#': 'csharp',
+  md: 'markdown',
+  htm: 'html',
+  yml: 'yaml',
+};
+const COMPILED_SANDBOX_LANGS = new Set<string>([
+  'ts',
+  'cpp',
+  'rust',
+  'c',
+  'java',
+  'csharp',
+  'go',
+  'kotlin',
+  'swift',
+  'dart',
+  'scala',
+  'zig',
+  'php',
+]);
+const INTERPRETED_SANDBOX_LANGS = new Set<string>([
+  'lua',
+  'markdown',
+  'css',
+  'html',
+  'sql',
+  'asm',
+  'ruby',
+  'r',
+  'perl',
+  'elixir',
+  'haskell',
+]);
 
 export interface SandboxResult {
   ok: boolean;
@@ -25,6 +91,7 @@ export const TS_LIBS_URL = './ts/ts-libs.js';
 export const TS_COMPILER_URL = './ts/typescript.js';
 export const PYTHON_URL = './py/skulpt.min.js';
 export const PYTHON_STDLIB_URL = './py/skulpt-stdlib.js';
+export const LUA_URL = './lua/fengari-web.js';
 const TS_TIMEOUT_MS = 20000;
 const RESULT_MAX_CHARS = 8192;
 
@@ -92,7 +159,14 @@ export function closedSandboxLang(lang: string): ClosedSandboxLang | null {
   if (isJsonLanguage(lang)) return 'json';
   if (isCppLanguage(lang)) return 'cpp';
   if (isPythonLanguage(lang)) return 'py';
-  return null;
+  const l = lang.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(EXTRA_LANG_ALIASES, l)) return EXTRA_LANG_ALIASES[l] ?? null;
+  return (EXTRA_SANDBOX_LANGS as readonly string[]).includes(l) ? (l as ExtraSandboxLang) : null;
+}
+
+export function isCompiledSandboxLanguage(lang: string): boolean {
+  const kind = closedSandboxLang(lang);
+  return kind !== null && COMPILED_SANDBOX_LANGS.has(kind);
 }
 
 export function isRunnableLanguage(lang: string): boolean {
@@ -102,6 +176,15 @@ export function isRunnableLanguage(lang: string): boolean {
 export function sandboxHeadline(res: SandboxResult, lang: string): string {
   if (res.timedOut) return 'Tempo scaduto';
   if (isJsonLanguage(lang)) return res.ok ? 'JSON valido' : 'JSON non valido';
+  const kind = closedSandboxLang(lang);
+  if (kind === 'yaml' || kind === 'toml') {
+    const label = kind === 'yaml' ? 'YAML' : 'TOML';
+    return res.ok ? `${label} valido` : `${label} non valido`;
+  }
+  if (kind !== null && INTERPRETED_SANDBOX_LANGS.has(kind)) {
+    if (res.ok) return 'Esecuzione riuscita';
+    return res.phase === 'compile' ? 'Errore di sintassi' : 'Errore in esecuzione';
+  }
   if (res.phase === 'compile') {
     if (isPythonLanguage(lang)) return res.ok ? 'Esecuzione riuscita' : 'Errore di sintassi';
     return res.ok ? 'Compilazione riuscita' : 'Errore di compilazione';
@@ -141,7 +224,7 @@ function readLines(raw: unknown): SandboxLine[] {
 export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', stdin = '', options: SandboxRunOptions = {}): Promise<SandboxResult> {
   const started = performance.now();
   const kind: ClosedSandboxLang = closedSandboxLang(lang) ?? 'js';
-  const limit = kind === 'ts' || kind === 'cpp' || kind === 'py' ? Math.max(timeoutMs, TS_TIMEOUT_MS) : timeoutMs;
+  const limit = kind === 'js' || kind === 'json' ? timeoutMs : Math.max(timeoutMs, TS_TIMEOUT_MS);
   const input = String(stdin ?? '').slice(0, 4000);
   return new Promise((resolve) => {
     if (typeof document === 'undefined') {
@@ -212,6 +295,7 @@ export function runClosedJsSandbox(code: string, timeoutMs = 2000, lang = 'js', 
             compilerUrl: TS_COMPILER_URL,
             pythonUrl: PYTHON_URL,
             pythonStdlibUrl: PYTHON_STDLIB_URL,
+            luaUrl: LUA_URL,
             stdin: input,
           },
           '*',

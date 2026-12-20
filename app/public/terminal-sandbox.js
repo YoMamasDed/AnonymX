@@ -875,6 +875,34 @@
     return 'main.cpp:' + line + ':' + col + ' errore: ' + err.message;
   }
 
+  function runLangSandbox(ext, lang, code, payload, push, progress, finish) {
+    var stdinText = typeof payload.stdin === 'string' ? payload.stdin : '';
+    function pushLine(level, text) {
+      var lvl = level === 'info' || level === 'warn' || level === 'error' ? level : 'log';
+      push(lvl, typeof text === 'string' ? text : String(text));
+    }
+    function askInput(kind, prompt) {
+      progress();
+      return requestInput(kind === 'token' || kind === 'prompt' ? kind : 'line', typeof prompt === 'string' ? prompt : '');
+    }
+    var started;
+    try {
+      started = ext.runLang(lang, code, { push: pushLine, input: askInput, stdin: stdinText });
+    } catch (err) {
+      finish(false, null, errorText(err), 'run');
+      return;
+    }
+    Promise.resolve(started).then(
+      function (res) {
+        var r = res && typeof res === 'object' ? res : {};
+        finish(r.ok === true, r.result === undefined ? null : r.result, r.error ? String(r.error) : null, r.phase === 'compile' ? 'compile' : 'run');
+      },
+      function (err) {
+        finish(false, null, errorText(err), 'run');
+      }
+    );
+  }
+
   function execute(lang, code, payload) {
     var lines = [];
     var totalChars = 0;
@@ -1150,6 +1178,12 @@
       return;
     }
 
+    var extLangs = window.__ANONYMX_SANDBOX_LANGS__;
+    if (extLangs && extLangs.hasLang(lang)) {
+      runLangSandbox(extLangs, lang, code, payload, push, progress, finish);
+      return;
+    }
+
     var jsRun = runJs(code, { console: safeConsole, globals: {} });
     if (jsRun.phase === 'compile') {
       finish(false, null, jsRun.error, 'compile');
@@ -1211,6 +1245,21 @@
         },
         function (err) {
           window.parent.postMessage({ token: token, ok: false, lines: [], result: null, error: 'Impossibile caricare l\'interprete Python nella sandbox. ' + errorText(err), phase: 'compile' }, '*');
+        }
+      );
+      return;
+    }
+    var extLangs = window.__ANONYMX_SANDBOX_LANGS__;
+    if (extLangs && extLangs.hasLang(lang)) {
+      var extChain = Promise.resolve();
+      var canonical = extLangs.normalizeId(lang);
+      if (canonical === 'lua' && !window.fengari && typeof data.luaUrl === 'string' && data.luaUrl) {
+        extChain = extChain.then(function () { return loadScript(data.luaUrl); });
+      }
+      extChain.then(
+        function () { execute(lang, code, data); },
+        function (err) {
+          window.parent.postMessage({ token: token, ok: false, lines: [], result: null, error: 'Impossibile caricare l\'interprete Lua nella sandbox. ' + errorText(err), phase: 'compile' }, '*');
         }
       );
       return;

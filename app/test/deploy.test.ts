@@ -56,6 +56,12 @@ describe('deploy/Caddyfile e app/csp.ts', () => {
     expect(withoutComments).toMatch(/header @fresh Cache-Control "no-cache"/);
   });
 
+  it('la sandbox terminale (iframe con origine opaca) può caricare i propri script nonostante CORP same-origin', () => {
+    for (const p of ['/terminal-sandbox.js', '/sandbox-langs.js', '/lua/*', '/ts/*', '/py/*']) {
+      expect(withoutComments).toContain(`header ${p} Cross-Origin-Resource-Policy "cross-origin"`);
+    }
+  });
+
   it('il microfono è consentito alla sola pagina; fotocamera, posizione e altro restano spenti', () => {
     expect(withoutComments).toContain('microphone=(self)');
     expect(withoutComments).toContain('camera=(self)');

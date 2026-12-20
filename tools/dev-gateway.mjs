@@ -83,10 +83,14 @@ export async function startGateway({ dir, port = 8080, host = '127.0.0.1', signa
       const immutable = /\/assets\//.test(posixFile) && /-[A-Za-z0-9_-]{8,}\./.test(path.basename(file));
       const base = path.basename(file);
       let perFile = {};
+      if (base === 'terminal-sandbox.js' || base === 'sandbox-langs.js' || /^\/(?:lua|ts|py)\//.test(rel)) {
+        perFile['cross-origin-resource-policy'] = 'cross-origin';
+      }
       if (workerCsp && base === 'plugin-worker.js') {
-        perFile = { 'content-security-policy': workerCsp };
+        perFile = { ...perFile, 'content-security-policy': workerCsp };
       } else if (sandboxCsp && base === 'terminal-sandbox.html') {
         perFile = {
+          ...perFile,
           'content-security-policy': `${sandboxCsp}; frame-ancestors 'self'`,
           'x-frame-options': 'SAMEORIGIN',
         };

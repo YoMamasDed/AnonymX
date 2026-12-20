@@ -4,6 +4,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
+import * as sandboxLangs from '../src/sandbox-langs/index.js';
+
 const require = createRequire(import.meta.url);
 const publicDir = path.dirname(require.resolve('../public/terminal-sandbox.js'));
 const sandboxScript = readFileSync(path.join(publicDir, 'terminal-sandbox.js'), 'utf8');
@@ -34,7 +36,7 @@ function tsLibsBundle(): string {
 }
 
 function runSandbox(
-  lang: 'js' | 'ts' | 'json' | 'cpp' | 'py',
+  lang: string,
   code: string,
   waitMs = 40000,
   stdin = '',
@@ -53,6 +55,7 @@ function runSandbox(
     const context = vm.createContext(sandbox);
     sandbox.window = sandbox;
     sandbox.self = sandbox;
+    sandbox.__ANONYMX_SANDBOX_LANGS__ = sandboxLangs;
     sandbox.console = console;
     sandbox.navigator = {};
     sandbox.setTimeout = setTimeout;
@@ -84,6 +87,21 @@ function runSandbox(
     };
     const loadIntoContext = (src: string) => {
       loaded.push(src);
+      if (src.endsWith('fengari-web.js')) {
+        const fengariSource = readFileSync(
+          path.join(path.dirname(require.resolve('fengari-web/package.json')), 'dist', 'fengari-web.js'),
+          'utf8',
+        );
+        const mini: Record<string, unknown> = {};
+        const miniContext = vm.createContext(mini);
+        mini.window = mini;
+        mini.self = mini;
+        mini.console = console;
+        vm.runInContext(fengariSource, miniContext, { filename: src });
+        sandbox.fengari = mini.fengari;
+        (globalThis as Record<string, unknown>).fengari = mini.fengari;
+        return;
+      }
       let source: string;
       if (src.endsWith('skulpt.min.js') || src.endsWith('skulpt-stdlib.js')) {
         source = readFileSync(path.join(path.dirname(require.resolve('skulpt')), 'dist', path.basename(src)), 'utf8');
@@ -123,6 +141,7 @@ function runSandbox(
       compilerUrl: './ts/typescript.js',
       pythonUrl: './py/skulpt.min.js',
       pythonStdlibUrl: './py/skulpt-stdlib.js',
+      luaUrl: './lua/fengari-web.js',
     });
   });
 }
@@ -362,6 +381,41 @@ describe('compilatore isolato nella sandbox', () => {
     const socket = await runSandbox('py', 'import socket');
     expect(socket.msg.ok).toBe(false);
     expect(socket.msg.error).toContain('NotImplementedError');
+  });
+
+  it('esegue le nuove lingue nella sandbox isolata (Rust, Lua, Haskell, Ruby, YAML)', async () => {
+    const rust = await runSandbox('rust', 'fn main() {\n    let numeri = vec![1, 2, 3, 4];\n    let somma: i32 = numeri.iter().sum();\n    println!("Ciao dalla sandbox: {}", somma);\n}');
+    expect(rust.msg.ok).toBe(true);
+    expect(rust.msg.phase).toBe('run');
+    expect(textOf(rust.msg)).toContain('Ciao dalla sandbox: 10');
+    expect(rust.loaded).toEqual([]);
+
+    const lua = await runSandbox('lua', 'local somma = 0\nfor i = 1, 5 do somma = somma + i end\nprint("somma=" .. somma)');
+    expect(lua.msg.ok).toBe(true);
+    expect(lua.msg.phase).toBe('run');
+    expect(textOf(lua.msg)).toContain('somma=15');
+    expect(lua.loaded).toEqual(['./lua/fengari-web.js']);
+
+    const haskell = await runSandbox('haskell', 'main :: IO ()\nmain = putStrLn ("doppio=" ++ show (map (\\x -> x * 2) [1, 2, 3]))');
+    expect(haskell.msg.ok).toBe(true);
+    expect(textOf(haskell.msg)).toContain('doppio=[2, 4, 6]');
+
+    const ruby = await runSandbox('ruby', 'numeri = [3, 1, 2]\nputs numeri.sort.join(", ")');
+    expect(ruby.msg.ok).toBe(true);
+    expect(textOf(ruby.msg)).toContain('1, 2, 3');
+
+    const yaml = await runSandbox('yaml', 'nome: AnonymX\nvalori:\n  - 1\n  - 2\n');
+    expect(yaml.msg.ok).toBe(true);
+    expect(textOf(yaml.msg)).toContain('"nome": "AnonymX"');
+
+    const input = await runSandbox('ruby', 'nome = gets.chomp\nputs "Ciao, #{nome}!"', 40000, 'Marco\n');
+    expect(input.msg.ok).toBe(true);
+    expect(textOf(input.msg)).toContain('Ciao, Marco!');
+
+    const bad = await runSandbox('rust', 'fn main( { println!("x"); }');
+    expect(bad.msg.ok).toBe(false);
+    expect(bad.msg.phase).toBe('compile');
+    expect(bad.msg.error).toBeTruthy();
   });
 
   it('rifiuta token corti, fonti estranee e codice oltre il limite', () => {
